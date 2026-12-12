@@ -1,0 +1,288 @@
+{{- /*
+	Missile flight comparison.
+
+	Collects the air-to-air missiles from the datamine, reduces each one to the
+	parameters the flight simulation reads, and hands them to the page as JSON.
+	The simulation itself lives in /js/missilesim.js, the page logic in
+	/js/missileflight.js.
+*/ -}}
+
+{{- /* Rocket parameters copied as they are when present. */ -}}
+{{- $copyKeys := slice "caliber" "mass" "massEnd" "massEnd1" "force" "force1" "timeFire" "timeFire1" "fireDelay" "CxK" "CyK" "CyMachMult" "wingAreaMult" "startSpeed" "endSpeed" "timeLife" "loadFactorMax" "chartShootElevation" "extPressureToThrustMult" }}
+
+{{- /*
+	Display names, read once: "weapons/<file>/short" or "weapons/<file>".
+	Keys are lowercased because the name file and the file names disagree on case.
+*/ -}}
+{{- $names := newScratch }}
+{{- $names.SetInMap "weapons" "" "" }}
+{{- range getCSV ";" "War-Thunder-Datamine/lang.vromfs.bin_u/lang/units_weaponry.csv" }}
+	{{- $key := index . 0 }}
+	{{- if hasPrefix $key "weapons/" }}
+		{{- $names.SetInMap "weapons" (lower $key) (index . 1) }}
+	{{- end }}
+{{- end }}
+{{- $weaponNames := $names.Get "weapons" }}
+
+{{- $missiles := slice }}
+{{- $seen := newScratch }}
+{{- range $file, $val := $.Site.Data.gamedata.weapons.rocketguns }}
+	{{- $r := index $val "rocket" }}
+	{{- if reflect.IsMap $r }}
+		{{- $guidance := index $r "guidance" }}
+		{{- if and (eq (index $r "bulletType") "aam") (reflect.IsMap $guidance) }}
+			{{- $name := index $weaponNames (lower (print "weapons/" $file "/short")) }}
+			{{- if not $name }}{{- $name = index $weaponNames (lower (print "weapons/" $file)) }}{{- end }}
+			{{- if not $name }}{{- $name = $file }}{{- end }}
+
+			{{- /* The same missile is stored once per pylon or aircraft variant; keep one. */ -}}
+			{{- $signature := printf "%s|%v|%v|%v|%v|%v|%v|%v|%v|%v" $name (index $r "mass") (index $r "massEnd") (index $r "massEnd1") (index $r "force") (index $r "force1") (index $r "timeFire") (index $r "timeFire1") (index $r "CxK") (index $r "caliber") }}
+			{{- if not ($seen.Get $signature) }}
+				{{- $seen.Set $signature true }}
+
+				{{- $rocket := dict "bulletType" "aam" }}
+				{{- range $key := $copyKeys }}
+					{{- with index $r $key }}
+						{{- $rocket = merge $rocket (dict $key .) }}
+					{{- end }}
+				{{- end }}
+				{{- range $key, $value := $r }}
+					{{- if hasPrefix $key "propulsion" }}
+						{{- $rocket = merge $rocket (dict $key $value) }}
+					{{- end }}
+				{{- end }}
+
+				{{- /* The autopilot block was renamed at some point; accept both names. */ -}}
+				{{- $autopilot := index $guidance "selfHomingAutopilot" }}
+				{{- if not $autopilot }}{{- $autopilot = index $guidance "guidanceAutopilot" }}{{- end }}
+				{{- if reflect.IsMap $autopilot }}
+					{{- $rocket = merge $rocket (dict "guidance" (dict "selfHomingAutopilot" $autopilot)) }}
+				{{- else }}
+					{{- $rocket = merge $rocket (dict "guidance" (dict "selfHomingAutopilot" (dict))) }}
+				{{- end }}
+
+				{{- $missiles = $missiles | append (dict "key" $file "name" $name "rocket" $rocket) }}
+			{{- end }}
+		{{- end }}
+	{{- end }}
+{{- end }}
+
+<style>
+	.mf {
+		--mf-surface: #181818;
+		--mf-panel: #141e24;
+		--mf-text: #d8d8d8;
+		--mf-text-2: #b8b8b8;
+		--mf-rule: #383838;
+		margin-top: 1rem;
+		color: var(--mf-text);
+	}
+	.mf-controls {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem 2rem;
+		align-items: flex-start;
+		padding: 0.75rem 1rem;
+		background: var(--mf-panel);
+		border-radius: 8px;
+	}
+	.mf-group {
+		display: grid;
+		gap: 0.4rem;
+		min-width: 16rem;
+		flex: 1 1 16rem;
+	}
+	.mf-group-title {
+		font-weight: 600;
+		color: var(--mf-text);
+	}
+	.mf-field {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0 0.75rem;
+		align-items: baseline;
+	}
+	.mf-field label {
+		color: var(--mf-text-2);
+	}
+	.mf-field output {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.mf-field input[type="range"] {
+		grid-column: 1 / -1;
+		width: 100%;
+		accent-color: #338ced;
+	}
+	.mf select {
+		width: 100%;
+		padding: 0.35rem 0.5rem;
+		background: var(--mf-surface);
+		color: var(--mf-text);
+		border: 1px solid var(--mf-rule);
+		border-radius: 6px;
+		font: inherit;
+	}
+	.mf-hint {
+		color: var(--mf-text-2);
+		font-size: 0.85rem;
+	}
+	.mf-legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin: 1rem 0 0.5rem;
+		padding: 0;
+		list-style: none;
+	}
+	.mf-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.2rem 0.3rem 0.2rem 0.6rem;
+		border: 1px solid var(--mf-rule);
+		border-radius: 999px;
+	}
+	.mf-key {
+		display: inline-block;
+		width: 1.25rem;
+		height: 0;
+		border-top: 2px solid var(--mf-key, var(--mf-text-2));
+		border-radius: 1px;
+		flex: none;
+	}
+	.mf-diamond {
+		display: inline-block;
+		width: 0.55rem;
+		height: 0.55rem;
+		margin: 0 0.2rem;
+		background: #8a8a8a;
+		transform: rotate(45deg);
+		flex: none;
+	}
+	.mf-chip button {
+		width: 1.5rem;
+		height: 1.5rem;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--mf-text-2);
+		font: inherit;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.mf-chip button:hover,
+	.mf-chip button:focus-visible {
+		background: var(--mf-rule);
+		color: var(--mf-text);
+	}
+	.mf-charts {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1.25rem;
+	}
+	@media (min-width: 70rem) {
+		.mf-charts {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.mf-chart--wide {
+			grid-column: 1 / -1;
+		}
+	}
+	.mf-chart h2 {
+		margin: 0 0 0.25rem;
+		font-size: 1rem;
+		font-weight: 600;
+	}
+	.mf-canvas {
+		position: relative;
+		height: 20rem;
+	}
+	.mf-chart--wide .mf-canvas {
+		height: 24rem;
+	}
+	.mf-note {
+		margin: 0.75rem 0;
+		color: var(--mf-text-2);
+		font-size: 0.9rem;
+	}
+	.mf-results {
+		margin: 0.5rem 0;
+		min-width: max-content;
+		background: var(--mf-panel);
+	}
+	.mf-results th,
+	.mf-results td {
+		text-align: left;
+		vertical-align: middle;
+	}
+	.mf-results .mf-num {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.mf-results-wrap {
+		overflow-x: auto;
+	}
+</style>
+
+<div class="mf" id="missile-flight">
+	<div class="mf-controls">
+		<div class="mf-group">
+			<span class="mf-group-title">Missiles</span>
+			<select id="mf-add" aria-label="Add a missile to the comparison"></select>
+			<span class="mf-hint" id="mf-add-hint"></span>
+		</div>
+		<div class="mf-group" id="mf-carrier">
+			<span class="mf-group-title">Carrier</span>
+		</div>
+		<div class="mf-group" id="mf-target">
+			<span class="mf-group-title">Target</span>
+		</div>
+	</div>
+
+	<ul class="mf-legend" id="mf-legend" aria-label="Missiles in the comparison"></ul>
+
+	<p class="mf-note">
+		Simulated from datamine parameters. The game does not publish its flight model, so these curves approximate
+		the in-game comparison window; missiles that loft are the least accurate.
+	</p>
+
+	<div class="mf-charts">
+		<section class="mf-chart mf-chart--wide">
+			<h2>Altitude over distance from the launch point</h2>
+			<div class="mf-canvas"><canvas id="mf-trajectory" role="img" aria-label="Flight path of each missile: altitude against distance from the launch point"></canvas></div>
+		</section>
+		<section class="mf-chart">
+			<h2>Speed over time</h2>
+			<div class="mf-canvas"><canvas id="mf-speed" role="img" aria-label="Speed of each missile against time since launch"></canvas></div>
+		</section>
+		<section class="mf-chart">
+			<h2>Distance to target over time</h2>
+			<div class="mf-canvas"><canvas id="mf-distance" role="img" aria-label="Distance from each missile to the target against time since launch"></canvas></div>
+		</section>
+	</div>
+
+	<div class="mf-results-wrap">
+		<table class="spaced mf-results" id="mf-results">
+			<thead>
+				<tr>
+					<th>Missile</th>
+					<th>Result</th>
+					<th class="mf-num">Flight time</th>
+					<th class="mf-num">Top speed</th>
+					<th class="mf-num">Speed at the end</th>
+					<th class="mf-num">Distance flown</th>
+					<th class="mf-num">Highest point</th>
+				</tr>
+			</thead>
+			<tbody></tbody>
+		</table>
+	</div>
+</div>
+
+<script>
+	window.missileFlightData = {{ $missiles }};
+</script>
+<script src="/js/missilesim.js"></script>
+<script src="/js/missileflight.js"></script>
