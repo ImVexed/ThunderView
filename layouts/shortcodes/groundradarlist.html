@@ -1,8 +1,16 @@
+{{- /* wpcost and units.csv spell some units with capitals (germ_flakpz_1a2_Gepard); tank file names are lower case. */}}
+{{- $wpKeys := newScratch }}
+{{- range $key, $val := $.Site.Data.config.wpcost }}
+	{{- $wpKeys.Set (lower $key) $key }}
+{{- end }}
+
 {{- $entries := slice}}
 {{- range $i, $val := $.Site.Data.gamedata.units.tankmodels }}
 	{{- if and (not (in $i "_race")) (not (in $i "_cup"))}}
-		{{- if and (.onRadarAs) (.sensors) }}
+		{{- /* onRadarAs is not required: gun anti-air with a search radar (Gepard, ZSU-23-4, M247) no longer sets it. */}}
+		{{- if .sensors }}
 			{{- $cost := 0 }}
+			{{- $unit := $i }}
 			{{- $presetname := (strings.TrimSuffix "_default" $val.weapon_presets.preset.name) }}
 
 			{{- if (index $.Site.Data.config.wpcost $i)}}
@@ -11,11 +19,18 @@
 			{{- if (index $.Site.Data.config.wpcost $presetname)}}
 				{{- $cost = (index $.Site.Data.config.wpcost $presetname).economicRankHistorical}}
 			{{- end }}
+			{{- /* Newer vehicles share one preset, so its name no longer gives the unit's spelling. */}}
+			{{- if not $cost }}
+				{{- with $wpKeys.Get (lower $i) }}
+					{{- $unit = . }}
+					{{- $cost = (index $.Site.Data.config.wpcost .).economicRankHistorical}}
+				{{- end }}
+			{{- end }}
 
 			{{- if $cost }}
 				{{- $realcost := add (div (float $cost ) 3.0) 1.0}}
 				{{- $br := partial "round.html" (dict "num" $realcost "power" 1 )}}
-				{{- $entries = $entries | append (dict "i" $i "val" $val "br" $br)}}
+				{{- $entries = $entries | append (dict "i" $i "unit" $unit "val" $val "br" $br)}}
 			{{ end }}
 		{{- end }}
 	{{- end }}
@@ -39,7 +54,7 @@ https://github.com/ImVexed/ThunderView/issues
 			<th>IRST Range</th>
 		</tr>
 		{{- range sort $entries "br" "desc" }}
-			{{- $name := partial "tankname.html" (dict "tankname" .i "presetname" (strings.TrimSuffix "_default" .val.weapon_presets.preset.name)) }}
+			{{- $name := partial "tankname.html" (dict "tankname" .unit "presetname" (strings.TrimSuffix "_default" .val.weapon_presets.preset.name)) }}
 			{{- if $name }}
 				{{- $searchRadar := .val.sensors }}
 				{{- $trackRadar := .val.sensors }}
@@ -55,7 +70,8 @@ https://github.com/ImVexed/ThunderView/issues
 				{{- end }}
 
 				{{- range $sensor := $sensors }}
-					{{- $sensorName = (strings.TrimPrefix "gameData/sensors/" (strings.TrimSuffix ".blk" $sensor.blk)) }}
+					{{- /* References spell the folder gameData or gamedata, and not always the file name's case; sensor files are lower case. */}}
+					{{- $sensorName = lower (replaceRE "(?i)^.*/|\\.blk$" "" $sensor.blk) }}
 
 					{{- $sensorData := (index $.Site.Data.gamedata.sensors $sensorName) }}
 
@@ -81,11 +97,19 @@ https://github.com/ImVexed/ThunderView/issues
 				{{- $widestPattern := .val.sensors }}
 				{{- $searchZoneAzimuthWidth := 0 }}
 				{{- $searchZoneElevationWidth := 0 }}
-				{{- /* Dynamically select widest vertical scan pattern across all available patterns */}}
+				{{- /* The table's search zone and speed come from the search pattern that covers the most sky. */}}
+				{{- $zonePattern := .val.sensors }}
+				{{- $zoneAzimuthWidth := 0 }}
+				{{- $zoneElevationWidth := 0 }}
+				{{- /* Dynamically select widest vertical scan pattern across all available patterns, for the chart */}}
 				{{- if and $searchRadar $searchRadar.scanPatterns }}
 					{{- $.Scratch.Set "bestElevWidth" 0 }}
 					{{- $.Scratch.Set "bestAzWidth" 0 }}
 					{{- $.Scratch.Set "bestPattern" $widestPattern }}
+					{{- $.Scratch.Set "zoneArea" 0 }}
+					{{- $.Scratch.Set "zoneAzWidth" 0 }}
+					{{- $.Scratch.Set "zoneElevWidth" 0 }}
+					{{- $.Scratch.Set "zonePattern" false }}
 					{{- range $k, $pat := $searchRadar.scanPatterns }}
 						{{- $major := 0 }}
 						{{- $minor := 0 }}
@@ -109,10 +133,27 @@ https://github.com/ImVexed/ThunderView/issues
 							{{- $.Scratch.Set "bestAzWidth" $azW }}
 							{{- $.Scratch.Set "bestPattern" $pat }}
 						{{- end }}
+						{{- /* Search patterns are named search…; lock, losLock, track and parking are not search zones. */}}
+						{{- $area := mul $azW $elW }}
+						{{- if and (strings.HasPrefix (lower $k) "search") (gt $area ($.Scratch.Get "zoneArea")) }}
+							{{- $.Scratch.Set "zoneArea" $area }}
+							{{- $.Scratch.Set "zoneAzWidth" $azW }}
+							{{- $.Scratch.Set "zoneElevWidth" $elW }}
+							{{- $.Scratch.Set "zonePattern" $pat }}
+						{{- end }}
 					{{- end }}
 					{{- $searchZoneAzimuthWidth = ($.Scratch.Get "bestAzWidth") }}
 					{{- $searchZoneElevationWidth = ($.Scratch.Get "bestElevWidth") }}
 					{{- $widestPattern = ($.Scratch.Get "bestPattern") }}
+					{{- /* A radar with no pattern named search… keeps the tallest pattern in the table too. */}}
+					{{- $zonePattern = $widestPattern }}
+					{{- $zoneAzimuthWidth = $searchZoneAzimuthWidth }}
+					{{- $zoneElevationWidth = $searchZoneElevationWidth }}
+					{{- if $.Scratch.Get "zonePattern" }}
+						{{- $zonePattern = ($.Scratch.Get "zonePattern") }}
+						{{- $zoneAzimuthWidth = ($.Scratch.Get "zoneAzWidth") }}
+						{{- $zoneElevationWidth = ($.Scratch.Get "zoneElevWidth") }}
+					{{- end }}
 				{{- end }}
 
 				{{- $searchRange := 0 }}
@@ -138,7 +179,7 @@ https://github.com/ImVexed/ThunderView/issues
 				{{- end }}
 
 				{{- if (gt $searchRange 0)}}
-					{{- $rowEntries = $rowEntries | append (dict "name" $name "br" .br "searchRange" $searchRange "widestPattern" $widestPattern "trackRadar" $trackRadar "irstTrack" $irstTrack "searchZoneAzimuthWidth" $searchZoneAzimuthWidth "searchZoneElevationWidth" $searchZoneElevationWidth)}}
+					{{- $rowEntries = $rowEntries | append (dict "name" $name "br" .br "searchRange" $searchRange "zonePattern" $zonePattern "trackRadar" $trackRadar "irstTrack" $irstTrack "searchZoneAzimuthWidth" $zoneAzimuthWidth "searchZoneElevationWidth" $zoneElevationWidth)}}
 				{{- end}}
 			{{- end }}
 		{{- end }}
@@ -148,14 +189,14 @@ https://github.com/ImVexed/ThunderView/issues
 				<td data-sort-value="{{ .name }}">{{ .name }}</td>
 				<td data-sort-value="{{ .br }}">{{ .br }}</td>
 				<td data-sort-value="{{ .searchRange }}">{{- math.Round (div .searchRange 1000) }}km</td>
-				<td data-sort-value="{{ if .widestPattern.azimuthLimits }}{{ mul .searchZoneAzimuthWidth .searchZoneElevationWidth }}{{ else }}0{{ end }}">
-					{{- if .widestPattern.azimuthLimits }}
+				<td data-sort-value="{{ if .zonePattern.azimuthLimits }}{{ mul .searchZoneAzimuthWidth .searchZoneElevationWidth }}{{ else }}0{{ end }}">
+					{{- if .zonePattern.azimuthLimits }}
 						{{ .searchZoneAzimuthWidth }}x{{ .searchZoneElevationWidth }}
 					{{- end }}
 				</td>
-				<td data-sort-value="{{ if .widestPattern.azimuthLimits }}{{ .widestPattern.period }}{{ else }}0{{ end }}">
-					{{- if .widestPattern.azimuthLimits }}
-						{{ .widestPattern.period }}s
+				<td data-sort-value="{{ if .zonePattern.azimuthLimits }}{{ .zonePattern.period }}{{ else }}0{{ end }}">
+					{{- if .zonePattern.azimuthLimits }}
+						{{ div (math.Round (mul .zonePattern.period 100)) 100 }}s
 					{{- end }}
 				</td>
 				<td data-sort-value="{{ if .trackRadar.rangeMax }}{{ .trackRadar.rangeMax }}{{ else }}0{{ end }}">
