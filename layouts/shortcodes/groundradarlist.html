@@ -42,9 +42,16 @@
 This information probably isn't completely correct. If you find something incorrect please report it on github here:
 https://github.com/ImVexed/ThunderView/issues
 <style>
+	/* The list and the tools above it; as wide as the table, so the tools end over the checkboxes. */
+	.radar-list {
+		display: flex;
+		flex-direction: column;
+		flex: none;
+	}
 	.radar-tools {
 		display: flex;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 0.75rem;
 		margin: 0.75rem 0.3rem 0.2rem;
 	}
@@ -72,14 +79,14 @@ https://github.com/ImVexed/ThunderView/issues
 		cursor: pointer;
 	}
 </style>
-<div class="radar-tools">
-	<button type="button" id="radarToggleAll">Deselect all</button>
-	<span id="radarShownCount" role="status"></span>
-</div>
 <div style="display: flex; max-width: 50vw;">
+	<div class="radar-list">
+	<div class="radar-tools">
+		<span id="radarShownCount" role="status"></span>
+		<button type="button" id="radarToggleAll">Deselect all</button>
+	</div>
 	<table id="radarlist" class="spaced" data-sortable="true" style="background: #141e24; min-width: max-content;margin: 0.3rem;">
 		<tr>
-			<th title="Show on the chart">Chart</th>
 			<th>Vehicle</th>
 			<th>BR</th>
 			<th>Search Range </th>
@@ -88,6 +95,7 @@ https://github.com/ImVexed/ThunderView/issues
 			<th>Tracking Range</th>
 			<th>Tracking Power</th>
 			<th>IRST Range</th>
+			<th title="Show on the chart">Chart</th>
 		</tr>
 		{{- range sort $entries "br" "desc" }}
 			{{- $name := partial "tankname.html" (dict "tankname" .unit "presetname" (strings.TrimSuffix "_default" .val.weapon_presets.preset.name)) }}
@@ -225,11 +233,6 @@ https://github.com/ImVexed/ThunderView/issues
 
 		{{- range sort $rowEntries "searchRange" "desc"}}
 			<tr>
-				<td class="radar-toggle-cell" data-sort-value="{{ if ge .chartId 0 }}1{{ else }}0{{ end }}">
-					{{- if ge .chartId 0 }}
-						<input type="checkbox" class="radar-toggle" data-radar="{{ .chartId }}" checked aria-label="Show {{ .name }} on the chart">
-					{{- end }}
-				</td>
 				<td data-sort-value="{{ .name }}">{{ .name }}</td>
 				<td data-sort-value="{{ .br }}">{{ .br }}</td>
 				<td data-sort-value="{{ .searchRange }}">{{- math.Round (div .searchRange 1000) }}km</td>
@@ -258,9 +261,15 @@ https://github.com/ImVexed/ThunderView/issues
 						{{ div .irstTrack.transivers.irstTrack.rangeMax 1000 }}km
 					{{- end }}
 				</td>
+				<td class="radar-toggle-cell" data-sort-value="{{ if ge .chartId 0 }}1{{ else }}0{{ end }}">
+					{{- if ge .chartId 0 }}
+						<input type="checkbox" class="radar-toggle" data-radar="{{ .chartId }}" checked aria-label="Show {{ .name }} on the chart">
+					{{- end }}
+				</td>
 			</tr>
 		{{- end }}
 	</table>
+	</div>
 
 {{ partial "table-sort.html" . }}
 
