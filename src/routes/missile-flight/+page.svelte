@@ -2,7 +2,7 @@
 	import { formatBr } from '#lib/model/br.ts';
 	import { km } from '#lib/model/labels.ts';
 	import { detectionRange } from '#lib/model/radar.ts';
-	import SeekerCard from '#lib/charts/SeekerCard.svelte';
+	import type { SeekerView } from '#lib/model/types.ts';
 	import SpeedChart from '#lib/charts/SpeedChart.svelte';
 	import TurnChart from '#lib/charts/TurnChart.svelte';
 	import Carriers from '#lib/compare/Carriers.svelte';
@@ -10,14 +10,17 @@
 	import { fielded, matches } from '#lib/compare/filter.ts';
 	import PickBar from '#lib/compare/PickBar.svelte';
 	import { pickedRows } from '#lib/compare/picks.ts';
-	import { markEvery, runLane, targetSpeed, turnCircle, type Lane, type Setup, type Target } from '#lib/race/race.ts';
-	import Track from '#lib/race/Track.svelte';
-	import { gridStep } from '#lib/scene/solids.ts';
+	import RowMap from '#lib/compare/RowMap.svelte';
+	import LaunchChart from '#lib/missiles/LaunchChart.svelte';
+	import { levelShot, turnCircle } from '#lib/missiles/shot.ts';
+	import { lockAhead } from '#lib/radar/see.ts';
+	import SightCell from '#lib/radar/SightCell.svelte';
+	import type { Point3, Solid } from '#lib/scene/solids.ts';
+	import Stage from '#lib/scene/Stage.svelte';
 	import { atmosphere } from '#lib/sim/atmosphere.ts';
 	import { query } from '#lib/state/query.svelte.ts';
 	import BrRange, { TOP_RANK } from '#lib/ui/BrRange.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
-	import { everyFrame, prefersStill } from '#lib/ui/frames.ts';
 	import NationFilter from '#lib/ui/NationFilter.svelte';
 	import Slider from '#lib/ui/Slider.svelte';
 
@@ -27,7 +30,7 @@
 	const view = query({
 		search: '', hide: [] as string[], from: 0, to: TOP_RANK, kind: 'all', only: 'no',
 		picks: ['aim-120a', 'r-77', 'mica-em', 'r-27er'],
-		altitude: 5000, target: 'towards' as string, distance: 25, mach: 0.9
+		altitude: 5000, mach: 0.9, x: 'head', y: 'overload', flies: 'straight', way: 'out'
 	});
 	let hovered = $state<string>();
 
@@ -42,36 +45,34 @@
 	const picked = $derived(pickedRows(data.missiles, view.picks));
 	const level = $derived(data.altitudes.indexOf(view.altitude));
 
-	// The race to the target.
-	const setup = $derived<Setup>({ altitude: view.altitude, mach: view.mach, target: view.target as Target, targetMach: 0.9, distance: view.distance * 1000 });
-	const lanes = $derived(picked.map(({ row, colour }) => ({ colour, lane: runLane({ ...row, zones: [] }, setup) })));
-	const runs = $derived(lanes.map(({ lane }) => lane));
-	const target = $derived(setup.target === 'none' ? null : { start: setup.distance, speed: targetSpeed(setup) });
-	const longest = $derived(Math.max(1000, target?.start ?? 0, ...runs.map(({ end }) => end)) * 1.02);
-	const fastest = $derived(Math.max(1, ...runs.map(({ flight }) => flight.topSpeed)));
-	const finish = $derived(Math.max(1, ...runs.map(({ time }) => time)));
-	const pace = $derived(Math.max(1, finish / 8));
-	let clock = $state(0);
-	$effect(() => {
-		if (prefersStill()) {
-			clock = finish;
-			return;
-		}
-		return everyFrame((seconds) => {
-			clock = clock > finish + 1.5 * pace ? 0 : clock + seconds * pace;
-		});
-	});
-	const result = (lane: Lane) => (setup.target === 'none' ? `${km(lane.end)} km` : lane.hit ? `${lane.time.toFixed(1)} s` : 'misses');
-	const ticks = $derived.by(() => {
-		const step = gridStep(longest, 6);
-		return Array.from({ length: Math.floor(longest / step) + 1 }, (_, i) => i * step);
-	});
+	const choose = (evading: boolean, range: Row['ranges'][number]) => (evading ? { closing: range.evadingHead, running: range.evadingTail } : { closing: range.head, running: range.tail });
+	const reaches = $derived(
+		picked.map(({ row, colour }) => {
+			const ranges = row.ranges.map((range) => choose(view.flies === 'evades', range));
+			return { name: row.name, colour, closing: ranges.map(({ closing }) => closing), running: ranges.map(({ running }) => running) };
+		})
+	);
+	const unlisted = $derived(reaches.filter(({ closing, running }) => ![...closing, ...running].some(Boolean)).map(({ name }) => name));
+	const speeds = $derived(picked.map(({ row, colour }) => ({ name: row.name, colour, samples: levelShot({ ...row, zones: [] }, view.altitude, view.mach), hit: false })));
 	/** One speed for all, so that the circles compare the pull alone. */
 	const TURN_MACH = 2;
 	const turns = $derived(picked.map(({ row, colour }) => ({ name: row.name, colour, ...turnCircle(row.overload, TURN_MACH * atmosphere(view.altitude).sound) })));
 	const sight = (row: Row) => (row.view?.heat ? Math.max(row.view.heat.rear, row.view.heat.allAspect) : row.view?.radar ? detectionRange(row.view.radar, 5) : 0);
-	const farthest = $derived(Math.max(1, ...picked.map(({ row }) => sight(row))));
-	const widest = $derived(Math.max(1, ...picked.map(({ row }) => row.fuse)));
+
+	// What the seekers see before launch.
+	const TARGET_RCS = 5;
+	let put = $state.raw<Point3>([5, 1.5, 2]);
+	const closing = $derived(view.way === 'in');
+	const lockOf = (seeker: SeekerView, [ahead, above, aside]: Point3) => lockAhead(seeker, { ahead: ahead * 1000, above: above * 1000, aside: aside * 1000, rcs: TARGET_RCS, closing });
+	const seekers = $derived(picked.flatMap(({ row, colour }) => (row.view ? [{ name: row.name, id: row.id, colour, view: row.view, range: lockOf(row.view, put).range / 1000 }] : [])));
+	const extent = $derived(Math.max(2, ...seekers.map(({ range }) => range)) * 1.05);
+	const at = $derived.by<Point3>(() => {
+		const share = Math.min(1, (extent * 0.97) / Math.hypot(...put));
+		return [put[0] * share, put[1] * share, put[2] * share];
+	});
+	const solids = $derived(seekers.filter(({ range }) => range > 0).toSorted((a, b) => b.range - a.range).map(({ colour, view: { lockAngle }, range }): Solid => ({ kind: 'cone', half: lockAngle, range, colour, skin: 0.08, face: 0.16 })));
+	const rivals = $derived(picked.filter(({ row }) => row.jet).slice(0, 2).map(({ row }) => row));
+	const duel = $derived(rivals.length ? `/radar/?a=${rivals[0].jet}&am=${rivals[0].id}&b=${rivals.at(-1)!.jet}&bm=${rivals.at(-1)!.id}` : null);
 
 	const lowest = (row: Row) => Math.min(...row.carriers.map(({ br }) => br));
 	const about = (row: Row, metres: number) => `${row.simulated ? '~' : ''}${km(metres)}`;
@@ -93,6 +94,7 @@
 		{ key: 'fuse', label: 'Fuse', unit: 'm', value: (row) => row.fuse || null, text: (row) => `${+row.fuse.toFixed(1)}`, better: 'high', hint: 'Passing this close sets it off' },
 		{ key: 'head', label: 'Head-on', unit: 'km', value: (row) => row.ranges[level].head, text: (row) => about(row, row.ranges[level].head), better: 'high', hint: 'Farthest launch at a jet flying at you, both at Mach 0.9, at the altitude picked. From the launch tables in the game files; ~ marks a simulated figure.' },
 		{ key: 'tail', label: 'Chasing', unit: 'km', value: (row) => row.ranges[level].tail, text: (row) => about(row, row.ranges[level].tail), better: 'high', hint: 'Farthest launch at a jet flying away' },
+		{ key: 'evading', label: 'Evading', unit: 'km', value: (row) => row.ranges[level].evadingHead || null, text: (row) => km(row.ranges[level].evadingHead), better: 'high', hint: 'Farthest launch at a jet that flies at you and then turns to evade, from the launch tables in the game files. A dash means the files give none.' },
 		{ key: 'lock', label: 'Seeker', unit: 'km', value: (row) => sight(row) || null, text: (row) => km(sight(row)), better: 'high', hint: 'How far the seeker sees: a jet’s exhaust from behind, or a 5 m² target on radar' },
 		{ key: 'aspect', label: 'All-aspect', unit: 'km', value: (row) => row.view?.heat?.allAspect || null, text: (row) => km(row.view!.heat!.allAspect), better: 'high', hint: 'Heat-seeker lock range from any side. A dash means it needs to see the exhaust.' },
 		{ key: 'active', label: 'Goes active', unit: 'km', value: (row) => row.view?.radar?.activates || null, text: (row) => km(row.view!.radar!.activates), better: 'high', hint: 'Distance to the target at which its own radar switches on' },
@@ -103,9 +105,10 @@
 		{ key: 'mass', label: 'Mass', unit: 'kg', value: (row) => row.mass, text: (row) => row.mass.toFixed(0), better: 'low' }
 	]);
 	const LINEUPS = [
-		{ label: 'Dogfight', distance: 4, target: 'away', picks: ['aim-9l', 'r-73', 'aim-9x-2', 'python-4', 'iris-t'] },
-		{ label: 'Long range', distance: 25, target: 'towards', picks: ['aim-120a', 'r-77', 'mica-em', 'r-27er', 'aim-54a'] }
+		{ label: 'Dogfight', set: { kind: 'heat', x: 'tail', y: 'overload', way: 'out', picks: ['aim-9l', 'r-73', 'aim-9x-2', 'python-4', 'iris-t'] } },
+		{ label: 'Long range', set: { kind: 'radar', x: 'head', y: 'overload', way: 'in', picks: ['aim-120a', 'r-77', 'mica-em', 'r-27er', 'aim-54a'] } }
 	];
+	const shapeOf = (row: Row) => ({ ir: 'circle', arh: 'square', sarh: 'triangle', antirad: 'triangle', command: 'triangle' } as const)[row.seeker];
 </script>
 
 <svelte:head>
@@ -132,39 +135,53 @@
 		<div class="toolbar">
 			<PickBar {picked} bind:picks={view.picks} bind:only={view.only} />
 			{#each LINEUPS as lineup (lineup.label)}
-				<button type="button" class="button" onclick={() => { view.picks = [...lineup.picks]; view.distance = lineup.distance; view.target = lineup.target; }}>{lineup.label}</button>
+				<button type="button" class="button" onclick={() => Object.assign(view, lineup.set, { only: 'no' })}>{lineup.label}</button>
 			{/each}
+			{#if duel}<a class="button" href={duel}>Fly {rivals.map(({ name }) => name).join(' against ')}</a>{/if}
 		</div>
 		<section>
+			<RowMap rows={listed} {columns} bind:x={view.x} bind:y={view.y} bind:picks={view.picks} bind:hovered shape={shapeOf} />
+			<p class="key"><svg viewBox="-6 -6 12 12"><circle r="4.5" /></svg>heat seeker <svg viewBox="-6 -6 12 12"><path d="M-4-4H4V4H-4Z" /></svg>own radar <svg viewBox="-6 -6 12 12"><path d="M0-5.5L5.2 4H-5.2Z" /></svg>follows the jet’s radar</p>
+		</section>
+		<section>
 			<div class="toolbar">
-				<h2>Race to the target</h2>
-				<Choice label="Target" options={[{ value: 'towards', label: 'Closing' }, { value: 'away', label: 'Running' }, { value: 'none', label: 'No target' }]} bind:value={view.target} />
-				{#if view.target !== 'none'}<div class="slider"><Slider label="Distance" bind:value={view.distance} min={1} max={80} text="{view.distance} km" /></div>{/if}
-				<div class="slider"><Slider label="Launch speed" bind:value={view.mach} min={0.4} max={2} step={0.1} text="Mach {view.mach.toFixed(1)}" /></div>
+				<h2>Farthest launch <small>both jets at Mach 0.9. Solid: target flies in. Dashed: flies away</small></h2>
+				<Choice label="Target" options={[{ value: 'straight', label: 'Flies straight' }, { value: 'evades', label: 'Turns to evade' }]} bind:value={view.flies} />
 			</div>
-			{#each lanes as { lane, colour } (lane.missile.id)}
-				<div class="lane">
-					<span class="name"><i style:background={colour}></i>{lane.missile.name}</span>
-					<Track {lane} {clock} {longest} {fastest} {target} every={markEvery(runs)} />
-					<b class="num">{result(lane)}</b>
-				</div>
-			{/each}
-			<div class="lane axis num"><span></span><span class="ticks">{#each ticks as tick (tick)}<small style:left="{(tick / longest) * 100}%">{tick / 1000}{tick ? '' : ' km'}</small>{/each}</span><span></span></div>
-			<p class="key"><i class="dot hot"></i>motor burning <i class="dot"></i>coasting, one mark every {markEvery(runs)} s <i class="bar"></i>own radar on</p>
+			<LaunchChart lines={reaches} altitudes={data.altitudes} />
+			{#if unlisted.length}<p class="key">The game files give no figures for {unlisted.join(', ')}.</p>{/if}
+		</section>
+		<section class="seekers">
+			<h2>What the seeker can lock before launch</h2>
+			<Stage
+				label="The cone in which each picked missile can lock a target before launch"
+				home="jet"
+				{extent}
+				{solids}
+				target={{ at, heading: [closing ? -1 : 1, 0], speed: 0 }}
+				caption="{km(Math.hypot(...at) * 1000)} km"
+				onmove={(to) => (put = to)}
+			>
+				{#snippet controls()}
+					<Choice label="Target" options={[{ value: 'out', label: 'Target flies away' }, { value: 'in', label: 'Flies in' }]} bind:value={view.way} />
+				{/snippet}
+			</Stage>
+			<ul class="num">
+				{#each seekers as seeker (seeker.id)}
+					<li><i style:background={seeker.colour}></i><b>{seeker.name}</b> <SightCell sight={lockOf(seeker.view, at).sight} /> {seeker.range ? `${km(seeker.range * 1000)} km, ${seeker.view.lockAngle}° off the nose` : 'needs to see the exhaust'}</li>
+				{/each}
+			</ul>
 		</section>
 		<div class="pair">
-			<SpeedChart lines={lanes.map(({ lane, colour }) => ({ name: lane.missile.name, colour, samples: lane.samples, hit: lane.hit }))} />
+			<section>
+				<SpeedChart lines={speeds} title="Speed after launch, m/s" />
+				<Slider label="Launch speed" bind:value={view.mach} min={0.4} max={2} step={0.1} text="Mach {view.mach.toFixed(1)}" />
+			</section>
 			<section>
 				<h2>Turn at the pull limit <small>all at Mach {TURN_MACH}: radius, seconds to turn around</small></h2>
 				<TurnChart {turns} />
 			</section>
 		</div>
-		<section>
-			<h2>Seeker, fuse and warhead <small>dashed: before launch. Filled: any side. Pale: from behind, or radar</small></h2>
-			<div class="cards">
-				{#each picked as { row, colour } (row.id)}<SeekerCard name={row.name} {colour} view={row.view} fuse={row.fuse} tnt={row.tnt} {farthest} {widest} />{/each}
-			</div>
-		</section>
 	</div>
 </div>
 
@@ -172,46 +189,38 @@
 	.panel .toolbar {
 		margin: 0 0 4px;
 	}
-	.slider {
-		flex: 1;
-		max-width: 190px;
+	.seekers {
+		display: flex;
+		flex-direction: column;
+		flex: 0 0 auto;
 	}
-	.lane {
-		display: grid;
-		grid-template-columns: 110px minmax(0, 1fr) 52px;
+	.seekers > :global(.frame) {
+		flex: 0 0 420px;
+	}
+	li {
+		display: flex;
 		align-items: center;
-		border-top: 1px solid var(--line);
+		gap: 8px;
+		padding: 2px 0;
+		color: var(--ink-2);
 	}
-	.lane b {
-		text-align: right;
+	li i {
+		width: 11px;
+		height: 11px;
+		border-radius: 2px;
 	}
-	.name {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-weight: 600;
-		font-stretch: 88%;
+	li b {
+		min-width: 110px;
+		color: var(--ink);
 	}
-	.name i {
-		display: inline-block;
-		width: 9px;
-		height: 9px;
-		margin-right: 5px;
+	.key svg {
+		width: 13px;
+		height: 13px;
+		margin-left: 8px;
+		fill: var(--ink-2);
 	}
-	.axis {
-		height: 18px;
-	}
-	.ticks {
-		position: relative;
-		height: 16px;
-		margin: 0 14px;
-	}
-	.ticks small {
-		position: absolute;
-		translate: -50%;
-		color: var(--ink-3);
-		font-size: 11px;
-		white-space: nowrap;
+	.key svg:first-child {
+		margin-left: 0;
 	}
 	.key {
 		display: flex;
@@ -219,23 +228,6 @@
 		gap: 5px;
 		color: var(--ink-2);
 		font-size: 12px;
-	}
-	.dot {
-		width: 8px;
-		height: 8px;
-		margin-left: 10px;
-		border-radius: 50%;
-		background: rgb(var(--heat) / 0.7);
-	}
-	.hot {
-		margin-left: 0;
-		background: var(--threat);
-	}
-	.bar {
-		width: 3px;
-		height: 13px;
-		margin-left: 10px;
-		background: var(--night);
 	}
 	.pair {
 		display: grid;
@@ -246,10 +238,5 @@
 		color: var(--ink-3);
 		font-weight: 400;
 		font-size: 12px;
-	}
-	.cards {
-		display: flex;
-		gap: 6px;
-		overflow-x: auto;
 	}
 </style>

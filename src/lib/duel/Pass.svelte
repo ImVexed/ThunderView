@@ -8,6 +8,9 @@
 
 	const MARGIN = 34;
 	const DEG = Math.PI / 180;
+	/** How much larger than its outline the missile is drawn, and how far its nose is from its middle. */
+	const SIZE = 1.35;
+	const NOSE = 15 * SIZE;
 	let width = $state(1200);
 	let height = $state(340);
 	const clip = $props.id();
@@ -17,12 +20,12 @@
 	const gap = $derived(Math.max(0, duel.start - duel.closing * clock));
 
 	/** A fan of sky ahead of a point that faces right, or left for the second jet. */
-	function fan(x: number, range: number, halfAngle: number, direction: 1 | -1): string {
+	function fan(x: number, range: number, halfAngle: number, direction: 1 | -1, y = middle): string {
 		const r = range * scale;
 		const angle = Math.min(halfAngle, 88) * DEG;
 		const dx = direction * r * Math.cos(angle);
 		const dy = r * Math.sin(angle);
-		return `M${x} ${middle}L${x + dx} ${middle - dy}A${r} ${r} 0 0 ${direction > 0 ? 1 : 0} ${x + dx} ${middle + dy}Z`;
+		return `M${x} ${y}L${x + dx} ${y - dy}A${r} ${r} 0 0 ${direction > 0 ? 1 : 0} ${x + dx} ${y + dy}Z`;
 	}
 	/** The edges of a fan with their names, taking edges that nearly coincide together. */
 	function edges(side: Side): { text: string; range: number }[] {
@@ -87,11 +90,11 @@
 				{@const y = middle + (i === 0 ? -7 : 7)}
 				<g class={i === 0 ? 'you' : 'threat'}>
 					{#if missile.active && !missile.over}
-						<path class="seeker" d={fan(missile.x, (contenders[i].missile?.view?.radar?.activates ?? 0), 14, way)} />
+						<path class="seeker" d={fan(missile.x + way * NOSE, contenders[i].missile?.view?.radar?.activates ?? 0, 14, way, y)} />
 					{/if}
 					<line class="trail" x1={missile.from} x2={missile.x} y1={y} y2={y} />
 					{#if !missile.over}
-						<g transform="translate({missile.x} {y}) scale({1.35 * way} 1.35)">
+						<g transform="translate({missile.x} {y}) scale({SIZE * way} {SIZE})">
 							{#if missile.burning}<path class="flame" d="M-13 0L-34-3.500-27 0-34 3.500Z" />{/if}
 							<path class="missile" d="M15 0L9-2.600H-8L-13-6.500V6.500L-8 2.600H9Z" />
 						</g>

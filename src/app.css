@@ -26,6 +26,8 @@
 	--s5: #e24d8b;
 	/* Best in a column, as an RGB triple for its alpha. */
 	--best: 46 140 130;
+	--sky-top: #0c1114;
+	--sky-low: #1a2022;
 	--gutter: clamp(10px, 1vw, 18px);
 	color-scheme: dark;
 }
@@ -50,6 +52,8 @@
 	--s4: #f2a600;
 	--s5: #ee7fac;
 	--best: 60 170 155;
+	--sky-top: #dfe8ee;
+	--sky-low: #f3f5f1;
 	color-scheme: light;
 }
 
@@ -62,7 +66,7 @@ body {
 	margin: 0;
 	background: var(--ground);
 	color: var(--ink);
-	font: 400 13px/1.4 'Archivo Variable', system-ui, sans-serif;
+	font: 400 14px/1.4 'Archivo Variable', system-ui, sans-serif;
 	-webkit-font-smoothing: antialiased;
 }
 h1,
@@ -102,12 +106,12 @@ button {
 }
 h1,
 h2 {
-	font-size: 15px;
+	font-size: 16px;
 	font-weight: 680;
 	line-height: 1.3;
 }
 h2 {
-	font-size: 14px;
+	font-size: 15px;
 }
 /* A row of filters. The page title opens it. */
 .toolbar {
@@ -128,6 +132,10 @@ h2 {
 	gap: 12px;
 	height: calc(100dvh - 92px);
 	min-height: 560px;
+}
+/* For tables with many columns. */
+.split.wide {
+	grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
 }
 .split > .panel {
 	display: flex;
@@ -170,6 +178,11 @@ h2 {
 	border: 1px solid var(--line-strong);
 	border-radius: 4px;
 	background: var(--panel);
+}
+a.button {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
 }
 .button:hover {
 	background: var(--raised);

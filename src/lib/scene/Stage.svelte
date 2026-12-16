@@ -1,43 +1,38 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { everyFrame, prefersStill } from '#lib/ui/frames.ts';
 	import Choice from '#lib/ui/Choice.svelte';
-	import type { Point, Solid } from './solids.ts';
-	import type { Camera, Cut, Stage, Sweep, Trail } from './stage.ts';
+	import type { Point3, Solid } from './solids.ts';
+	import type { Camera, Home, Stage, Sweep, Target, Trail } from './stage.ts';
 
 	let {
 		label,
-		cut,
+		home,
 		extent,
 		height = 0,
 		solids,
 		sweeps = [],
 		trails = [],
-		jet,
-		away = false,
+		target,
+		name = 'Target',
 		caption,
 		onmove,
-		/** Seconds the trails take, after which they start again. */
-		length = 0,
-		pace = 1,
-		clock = $bindable(0),
+		dragging = $bindable(false),
 		controls
 	}: {
 		label: string;
-		cut: Cut;
+		home: Home;
 		extent: number;
 		height?: number;
 		solids: Solid[];
 		sweeps?: Sweep[];
 		trails?: Trail[];
-		jet: Point;
-		/** The jet shows its tail. */
-		away?: boolean;
+		target: Target;
+		name?: string;
 		caption: string;
-		onmove: (across: number, up: number) => void;
-		length?: number;
-		pace?: number;
-		clock?: number;
+		onmove: (at: Point3) => void;
+		/** Pages keep their scale still while this is true. */
+		dragging?: boolean;
 		controls?: Snippet;
 	} = $props();
 
@@ -45,17 +40,16 @@
 	let marker = $state<HTMLElement>();
 	let stage = $state.raw<Stage>();
 	let failed = $state(false);
-	let view = $state<Camera>('open');
-	/** A hundred kilometres across and fifteen up is a thin line at true scale. */
-	let stretch = $state('auto');
-	const tall = $derived(cut === 'top' ? 1 : stretch === 'auto' ? Math.max(1, Math.min(4, Math.round((extent * 0.42) / height))) : 1);
+	let scale = $state('auto');
+	/** Fifteen kilometres of height over a hundred of distance is too flat to read at true scale. */
+	const tall = $derived(home === 'jet' || scale === 'true' ? 1 : Math.max(1, Math.min(4, Math.round((extent * 0.8) / height))));
 
 	onMount(() => {
 		let gone = false;
 		import('./stage.ts').then(({ createStage }) => {
 			if (gone) return;
 			try {
-				stage = createStage(host!, marker!, (across, up) => onmove(across, up));
+				stage = createStage(host!, marker!, { move: (at) => onmove(at), drag: (on) => (dragging = on) });
 			} catch {
 				failed = true;
 			}
@@ -65,60 +59,82 @@
 			stage?.dispose();
 		};
 	});
-	$effect(() => stage?.frame({ cut, extent, height, stretch: tall }, view));
-	$effect(() => stage?.solids(solids));
-	$effect(() => stage?.sweeps(sweeps));
-	$effect(() => stage?.trails(trails));
-	$effect(() => stage?.jet(jet));
+
+	// Moving the target leaves most of the scene as it was, so each part is sent on only when it has changed.
+	const sent: Record<string, string> = {};
+	function send<T>(part: string, value: T, act: (stage: Stage, value: T) => void) {
+		if (!stage) return;
+		const text = JSON.stringify(value);
+		if (sent[part] === text) return;
+		sent[part] = text;
+		const ready = stage;
+		untrack(() => act(ready, value));
+	}
+	$effect(() => send('target', target, (to, value) => to.target(value)));
+	$effect(() => send('frame', { home, extent, height, stretch: tall }, (to, value) => to.frame(value)));
+	$effect(() => send('solids', solids, (to, value) => to.solids(value)));
+	$effect(() => send('sweeps', sweeps, (to, value) => to.sweeps(value)));
+	$effect(() => send('trails', dragging ? [] : trails, (to, value) => to.trails(value)));
+
+	const flight = $derived(Math.max(0, ...trails.map(({ path, step }) => (path.length - 1) * step)));
 	$effect(() => {
 		if (!stage) return;
 		const moving = stage;
-		if (prefersStill()) {
-			moving.at(length);
-			return;
-		}
-		let seconds = 0;
+		if (prefersStill()) return;
+		let [turned, flown] = [0, 0];
 		return everyFrame((passed) => {
-			if (!trails.length && !sweeps.length) return;
-			seconds += passed * pace;
-			clock = length ? seconds % (length + 1.5 * pace) : seconds;
-			moving.at(clock);
+			const length = untrack(() => flight);
+			if (untrack(() => !trails.length && !sweeps.length)) return;
+			turned += passed;
+			// Long flights play faster, and start over a moment after the hit.
+			flown = flown > length * 1.15 ? 0 : flown + passed * Math.max(1, length / 8);
+			moving.at(turned, flown);
 		});
 	});
 
 	function nudge(event: KeyboardEvent) {
-		const step = extent / 50;
-		const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
+		const step = extent / 40;
+		const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step], PageUp: [0, 0, 0.5], PageDown: [0, 0, -0.5] }[event.key];
 		if (!move) return;
 		event.preventDefault();
-		onmove(jet[0] + move[0], jet[1] + move[1] * (cut === 'side' ? 0.25 : -step));
+		onmove([target.at[0] + move[0], target.at[1] + (move[2] ?? 0), target.at[2] + move[1]]);
 	}
+	const VIEWS: { view: Camera; text: string }[] = [
+		{ view: 'open', text: 'Reset view' },
+		{ view: 'side', text: 'Side' },
+		{ view: 'top', text: 'Top' }
+	];
 </script>
 
 <div class="frame">
-	<div class="host" bind:this={host} role="img" aria-label={label}></div>
-	<button type="button" class="jet" bind:this={marker} onkeydown={nudge} aria-label="Target jet, {caption}. Drag it or use the arrow keys.">
-		<svg width="34" height="28" viewBox="-19 -14 38 28" aria-hidden="true" class:away><path d="M-17 0C-13-1.800-8-2.200-5-2.400L4-11H7.500L5-2.600 11-2.400 14-6.500H16.500L15.300 0 16.500 6.500H14L11 2.400 5 2.600 7.500 11H4L-5 2.400C-8 2.200-13 1.800-17 0Z" /></svg>
-		<span class="num">{caption}</span>
-	</button>
+	<div class="host" class:dragging bind:this={host} role="img" aria-label={label}></div>
+	<div class="marker" bind:this={marker}>
+		<button type="button" class="grab" onkeydown={nudge} aria-label="{name}, {caption}. Drag it, or use the arrow keys and page up or down."></button>
+		<span class="num"><b>{name}</b> {caption}</span>
+		<button type="button" class="height" data-axis="up" title="Drag up or down to change its altitude" aria-label="Change altitude" onkeydown={nudge}>↕</button>
+	</div>
 	{#if failed}<p>This view needs WebGL, which is switched off in this browser.</p>{/if}
 	<div class="controls">
-		<Choice label="View" options={[{ value: 'open', label: '3D' }, { value: 'side', label: 'Side' }, { value: 'top', label: 'Top' }]} bind:value={view} />
-		{#if cut === 'side'}
-			<Choice label="Height scale" options={[{ value: 'auto', label: tall > 1 || stretch === 'true' ? 'Tall' : 'Auto' }, { value: 'true', label: 'True scale' }]} bind:value={stretch} />
-		{/if}
+		<div class="views">
+			{#each VIEWS as { view, text } (view)}<button type="button" class="button" onclick={() => stage?.look(view)}>{text}</button>{/each}
+		</div>
 		{@render controls?.()}
 	</div>
-	{#if tall > 1}<small class="num">Heights drawn ×{tall}</small>{/if}
+	<div class="foot num">
+		<span>Drag to turn, scroll to zoom, right-drag to move</span>
+		{#if home === 'launcher' && (tall > 1 || scale === 'true')}
+			<Choice label="Height scale" options={[{ value: 'auto', label: tall > 1 ? `Heights ×${tall}` : 'Tall' }, { value: 'true', label: 'True scale' }]} bind:value={scale} />
+		{/if}
+	</div>
 </div>
 
 <style>
 	.frame {
 		position: relative;
-		flex: 1 1 420px;
-		min-height: 340px;
+		flex: 1 1 460px;
+		min-height: 400px;
 		border: 1px solid var(--line);
-		background: var(--panel);
+		background: linear-gradient(var(--sky-top), var(--sky-low));
 		overflow: hidden;
 	}
 	.host {
@@ -135,65 +151,83 @@
 		pointer-events: none;
 	}
 	.host :global(.tick) {
-		padding-top: 18px;
+		padding-top: 16px;
 		color: var(--ink-2);
-		font-size: 11px;
+		font-size: 12px;
 		font-variant-numeric: tabular-nums;
 		text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel);
 	}
 	.host :global(.tick.up) {
-		padding: 0 0 14px 48px;
+		padding: 0 0 0 78px;
 	}
-	/* The stage moves the button into its label layer. */
-	.jet {
-		padding: 6px;
+	/* The stage moves the marker into its label layer, centred on the jet. */
+	.marker {
+		width: 84px;
+		height: 84px;
+		pointer-events: none;
+		touch-action: none;
+	}
+	.grab {
+		position: absolute;
+		inset: 0;
 		border: 0;
+		border-radius: 50%;
 		background: none;
 		cursor: move;
 		pointer-events: auto;
 		touch-action: none;
 	}
-	.jet path {
-		fill: var(--ink);
-		stroke: var(--panel);
-		stroke-width: 1.500;
-		paint-order: stroke;
+	.grab:hover {
+		background: rgb(var(--heat) / 0.08);
 	}
-	.away {
-		scale: -1 1;
-	}
-	.host :global(.own path) {
-		fill: var(--ink-2);
-	}
-	.jet span {
+	.height {
 		position: absolute;
-		bottom: 100%;
+		top: 50%;
+		left: 100%;
+		translate: 0 -50%;
+		width: 26px;
+		height: 34px;
+		padding: 0;
+		border: 1px solid var(--line-strong);
+		border-radius: 4px;
+		background: var(--raised);
+		cursor: ns-resize;
+		pointer-events: auto;
+		touch-action: none;
+	}
+	.marker span {
+		position: absolute;
+		bottom: calc(100% - 14px);
 		left: 50%;
-		translate: -50% 4px;
-		padding: 0 5px;
+		translate: -50%;
+		padding: 1px 7px;
 		border-radius: 3px;
-		background: color-mix(in oklab, var(--panel) 80%, transparent);
-		font-weight: 640;
+		background: color-mix(in oklab, var(--panel) 82%, transparent);
 		white-space: nowrap;
 	}
-	.controls {
+	.controls,
+	.foot {
 		position: absolute;
-		top: 6px;
-		left: 6px;
-		right: 6px;
+		inset: 6px 6px auto;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
 		pointer-events: none;
 	}
-	.controls > :global(*) {
+	.controls > :global(*),
+	.foot > :global(div) {
 		pointer-events: auto;
 	}
-	small {
-		position: absolute;
-		right: 8px;
-		bottom: 5px;
+	.views {
+		display: flex;
+		gap: 2px;
+	}
+	.foot {
+		inset: auto 8px 6px;
+		align-items: center;
+		justify-content: space-between;
 		color: var(--ink-3);
+		font-size: 12px;
 	}
 	p {
 		position: absolute;

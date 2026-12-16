@@ -2,14 +2,14 @@
 	import { toggle } from './picks.ts';
 
 	/** The rows being compared. Doubles as the legend of the charts below it. */
-	let { picked, picks = $bindable(), only = $bindable() }: { picked: { row: { id: string; name: string }; colour: string }[]; picks: string[]; only: string } = $props();
+	let { picked, picks = $bindable(), only = $bindable(), showing }: { picked: { row: { id: string; name: string }; colour: string }[]; picks: string[]; only: string; showing?: string } = $props();
 </script>
 
 <div class="bar">
 	{#each picked as { row, colour } (row.id)}
 		<button type="button" class="chip" style:--slot={colour} title="Remove {row.name}" onclick={() => (picks = toggle(picks, row.id))}>{row.name}<span aria-hidden="true">×</span></button>
 	{:else}
-		<span class="none">Click rows to compare them</span>
+		<span class="none">{#if showing}Showing <b>{showing}</b>.{' '}{/if}Click rows to compare up to five.</span>
 	{/each}
 	{#if picked.length}
 		<button type="button" class="button" aria-pressed={only === 'yes'} onclick={() => (only = only === 'yes' ? 'no' : 'yes')}>Only these</button>

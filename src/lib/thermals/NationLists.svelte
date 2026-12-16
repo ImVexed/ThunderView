@@ -22,7 +22,7 @@
 	}
 </script>
 
-<div class="lists" style:--wide={lists.length} style:--mid={Math.min(5, lists.length)} style:--small={Math.min(3, lists.length)}>
+<div class="lists">
 	{#each lists as { nation, rows } (nation)}
 		<section>
 			<h2>
@@ -66,21 +66,12 @@
 <style>
 	.lists {
 		display: grid;
-		grid-template-columns: repeat(var(--wide), minmax(0, 1fr));
+		/* As many lists side by side as fit at a readable width, and none wider than it needs to be. */
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr));
 		align-items: start;
 		gap: 10px 8px;
 	}
-	@media (max-width: 2000px) {
-		.lists {
-			grid-template-columns: repeat(var(--mid), minmax(0, 1fr));
-		}
-	}
-	@media (max-width: 1040px) {
-		.lists {
-			grid-template-columns: repeat(var(--small), minmax(0, 1fr));
-		}
-	}
-	@media (max-width: 640px) {
+	@media (max-width: 520px) {
 		.lists {
 			grid-template-columns: minmax(0, 1fr);
 		}
@@ -96,11 +87,11 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		height: 26px;
+		height: 28px;
 		padding: 0 4px;
 		background: var(--raised);
 		border-bottom: 1px solid var(--line-strong);
-		font-size: 13px;
+		font-size: 14px;
 	}
 	h2 .num {
 		color: var(--ink-3);
@@ -115,7 +106,7 @@
 	.stations span {
 		display: grid;
 		place-items: center;
-		width: 19px;
+		width: 21px;
 	}
 	.first {
 		border-top: 1px solid var(--line-strong);
@@ -124,8 +115,9 @@
 		display: flex;
 		align-items: center;
 		gap: 1px;
-		height: 18px;
+		height: 21px;
 		padding: 0 4px;
+		font-size: 14px;
 		text-decoration: none;
 	}
 	a:hover,
@@ -134,8 +126,8 @@
 		outline-offset: -2px;
 	}
 	.br {
-		width: 25px;
-		font-size: 12px;
+		width: 28px;
+		font-size: 13px;
 		font-weight: 640;
 	}
 	.repeat {

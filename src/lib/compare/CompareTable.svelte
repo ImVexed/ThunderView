@@ -5,6 +5,8 @@
 		key: string;
 		label: string;
 		unit?: string;
+		/** Heading shared by neighbouring columns. */
+		group?: string;
 		/** What the column means, shown on hover. */
 		hint?: string;
 		/** What the column sorts by; null when the row has no such thing. */
@@ -31,6 +33,8 @@
 
 	let chosen = $state<{ key: string; descending: boolean } | null>(null);
 	const order = $derived(chosen ?? sort);
+	const grouped = $derived(columns.some(({ group }) => group));
+	const opens = (i: number) => i > 0 && columns[i].group !== columns[i - 1].group;
 
 	const cells = $derived(
 		columns.map((column) => {
@@ -61,9 +65,10 @@
 		<caption class="visually-hidden">{caption}</caption>
 		<thead>
 			<tr>
-				{#each cells as cell (cell.column.key)}
-					{@const { key, label, unit, hint } = cell.column}
-					<th class:number={cell.numeric && !cell.column.cell} aria-sort={order.key === key ? (order.descending ? 'descending' : 'ascending') : undefined}>
+				{#each cells as cell, i (cell.column.key)}
+					{@const { key, label, unit, hint, group } = cell.column}
+					<th class:opens={opens(i)} class:number={cell.numeric && !cell.column.cell} aria-sort={order.key === key ? (order.descending ? 'descending' : 'ascending') : undefined}>
+						{#if grouped}<span class="group">{opens(i) ? group : ''}</span>{/if}
 						<button type="button" title={hint} onclick={() => sortBy(cell)}>
 							{label}{#if unit}<small>{unit}</small>{/if}<span class="arrow" aria-hidden="true">{order.key === key ? (order.descending ? '▾' : '▴') : ''}</span>
 						</button>
@@ -77,7 +82,7 @@
 				<tr class:picked={colour} style:--slot={colour} onclick={() => (picks = toggle(picks, row.id))} onpointerenter={() => (hovered = row.id)} onpointerleave={() => (hovered = undefined)}>
 					{#each cells as { column, values, heat, numeric }, i (column.key)}
 						{@const good = heat?.[index]}
-						<td class:number={numeric && !column.cell} style:background-color={good ? `rgb(var(--best) / ${(good * good * 0.7).toFixed(2)})` : undefined}>
+						<td class:opens={opens(i)} class:number={numeric && !column.cell} style:background-color={good ? `rgb(var(--best) / ${(good * good * 0.7).toFixed(2)})` : undefined}>
 							{#if i === 0}
 								<button type="button" class="pick" aria-pressed={!!colour} aria-label="Compare {row.name}" onclick={(event) => { event.stopPropagation(); picks = toggle(picks, row.id); }}></button>
 							{/if}
@@ -118,7 +123,6 @@
 	}
 	th button {
 		width: 100%;
-		height: 100%;
 		padding: 5px 5px;
 		border: 0;
 		background: none;
@@ -130,6 +134,19 @@
 	th button:hover,
 	th[aria-sort] button {
 		color: var(--ink);
+	}
+	.group {
+		display: block;
+		width: 0;
+		height: 20px;
+		padding: 4px 5px 0;
+		overflow: visible;
+		color: var(--ink);
+		font-weight: 680;
+		text-align: left;
+	}
+	.opens {
+		border-left: 1px solid var(--line-strong);
 	}
 	small {
 		margin-left: 3px;
@@ -143,7 +160,7 @@
 		text-align: right;
 	}
 	td {
-		height: 22px;
+		height: 25px;
 		padding: 0 5px;
 		border-bottom: 1px solid var(--line);
 	}

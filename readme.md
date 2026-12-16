@@ -5,10 +5,9 @@
 | Page | What it shows |
 | --- | --- |
 | Ground and air thermals | The thermal and night-vision generation of every vehicle, in one list per nation sorted by battle rating, with in-game photos of each thermal generation |
-| SAMs | Every surface-to-air missile in one table, with what the picked ones reach in 3D around a jet you can drag |
-| Ground radars | Every anti-air radar in one table, with the beams of the picked ones in 3D around the same jet |
+| Air defence | Every surface-to-air missile with the radar that guides it, and the radars of gun vehicles. A 3D scene shows what the picked missiles reach and the radars see around a target you can drag |
 | Air radars | Two jets flown at each other to see who shoots first, then every nose radar in one table with its cone in 3D |
-| Air-to-air missiles | Pull, motor, seeker, warhead and fuse of every missile, with races, speed and turn circles for the picked ones |
+| Air-to-air missiles | Every missile on one chart between any two figures, such as pull against range. For the picked ones: launch ranges by altitude, what the seeker can lock in 3D, speed and turn circles |
 
 Every table can be narrowed by nation and battle rating. Columns are shaded so that the best values stand out, and clicking a row adds it to the charts beside the table. Settings are kept in the address, so any view can be shared as a link.
 
@@ -30,9 +29,10 @@ npm run dev
 - `datamine/` reads the game files. `checks.ts` stops the build when a section comes out empty or a number is implausible, because the datamine changes shape without notice.
 - `src/lib/model/` holds the types and rules shared by the extraction and the pages.
 - `src/lib/sim/` is the missile flight simulation.
-- `src/lib/compare/` is the table, filters and row picks that the comparison pages share.
-- `src/lib/scene/` is the 3D view. `solids.ts` works out the bodies, and `stage.ts` draws them with three.js, which loads only on the pages that use it.
-- `src/lib/charts/` holds the charts of picked rows, and `src/lib/thermals`, `radar`, `duel` and `race` the parts of single pages.
+- `src/lib/compare/` is the table, filters and row picks that the comparison pages share, and the chart that places every row between two columns.
+- `src/lib/defence/` joins missiles with radars. A launcher and the radar vehicle of its battery are matched by name.
+- `src/lib/scene/` is the 3D view. `solids.ts` works out the bodies, `models.ts` builds the vehicles, and `stage.ts` draws both with three.js, which loads only on the pages that use it.
+- `src/lib/charts/` holds the charts of picked rows, and `src/lib/thermals`, `radar`, `duel` and `missiles` the parts of single pages.
 - `static/resolution/` holds screenshots taken in the game. They cannot be regenerated.
 
 ## Accuracy
@@ -41,7 +41,7 @@ The game files do not include the flight model, so missile flights are simulated
 
 What a surface-to-air missile reaches is worked out by flying it at a jet at Mach 0.9, once flying in and once flying away. Nobody has checked those shapes against the game.
 
-On the missiles page, launch ranges come from the game's tables. A `~` marks missiles without tables, whose ranges are simulated. The turn circles use the pull limit in the files; a missile that is slow or out of fuel may not reach it.
+On the missiles page, launch ranges come from the game's tables, including those against a target that turns to evade. A `~` marks missiles without tables, whose ranges are simulated. The turn circles use the pull limit in the files; a missile that is slow or out of fuel may not reach it.
 
 Head-on launch ranges on the air radar page are cut to the game's tables wherever the simulation flies farther.
 

@@ -1,43 +1,65 @@
 /**
- * Bodies cut open so that their inside can be read: a dome or a ring sliced
- * down the middle, or a fan of sky with its top half taken off. Kilometres.
- * x runs to the right and y up; the cut face of a dome lies in the plane z = 0,
- * and that of a fan in the plane y = 0.
+ * The bodies shown in the 3D view, in kilometres. The launcher or the jet sits
+ * at the origin with x ahead, y up and z to the right. A dome is the same all
+ * the way round. A fan and a cone look ahead from a jet's nose.
  */
 export type Point = [x: number, y: number];
 export type Point3 = [x: number, y: number, z: number];
 
-export interface Solid {
+export interface Look {
 	colour: string;
-	/** Opacity of the cut face and of the skin behind it. */
-	face: number;
+	/** Opacity of the skin, and of the slice through the target. */
 	skin: number;
-	/** The cut face, as closed outlines, and the part of its edge that is drawn. */
-	faces: Point3[][];
-	edges: Point3[][];
-	/** Skin of the body, as strips of points with equal lengths. */
-	strips: Point3[][];
+	face: number;
 	dashed?: boolean;
 }
+export type Solid = Look & ({ kind: 'dome'; profile: Point[] } | { kind: 'fan'; azimuth: [number, number]; elevation: [number, number]; range: number } | { kind: 'cone'; half: number; range: number });
 
-const TURNS = 48;
 const DEG = Math.PI / 180;
+const TURNS = 96;
 
-/** Revolves a profile around the upright axis through the half circle away from the viewer. */
-export function revolve(profile: Point[], look: Pick<Solid, 'colour' | 'face' | 'skin' | 'dashed'>): Solid {
-	const strips = Array.from({ length: TURNS + 1 }, (_, i) => {
-		const angle = (Math.PI * i) / TURNS;
-		return profile.map(([x, y]): Point3 => [x * Math.cos(angle), y, -x * Math.sin(angle)]);
-	});
-	const half = (side: 1 | -1) => profile.map(([x, y]): Point3 => [side * x, y, 0]);
-	const closed = (side: 1 | -1): Point3[] => (profile[0][0] === 0 ? half(side) : [[0, 0, 0], ...half(side)]);
-	return { ...look, strips, faces: [closed(1), closed(-1)], edges: [half(1), half(-1)] };
+/** Skin of a body, as neighbouring strips of points with equal lengths. */
+export function skinOf(solid: Solid): Point3[][] {
+	if (solid.kind === 'dome') {
+		return Array.from({ length: TURNS + 1 }, (_, i) => {
+			const angle = (2 * Math.PI * i) / TURNS;
+			return solid.profile.map(([x, y]): Point3 => [x * Math.cos(angle), y, x * Math.sin(angle)]);
+		});
+	}
+	if (solid.kind === 'cone') {
+		return Array.from({ length: TURNS + 1 }, (_, i) => {
+			const roll = (2 * Math.PI * i) / TURNS;
+			const arc = Array.from({ length: 25 }, (_, j) => ahead((solid.half * (24 - j)) / 24, 0, solid.range));
+			return [[0, 0, 0] as Point3, ...arc.map(([x, , z]): Point3 => [x, z * Math.sin(roll), z * Math.cos(roll)])];
+		});
+	}
+	const { azimuth, elevation, range } = solid;
+	const [low, high] = [Math.max(-90, elevation[0]), Math.min(90, elevation[1])];
+	return turnsOf(azimuth).map((turn) => [[0, 0, 0], ...Array.from({ length: 25 }, (_, i) => ahead(turn, low + ((high - low) * i) / 24, range)), [0, 0, 0]]);
+}
+
+const turnsOf = ([from, to]: [number, number]) => Array.from({ length: TURNS / 2 + 1 }, (_, i) => from + ((to - from) * i) / (TURNS / 2));
+const ahead = (turn: number, pitch: number, range: number): Point3 => [range * Math.cos(pitch * DEG) * Math.cos(turn * DEG), range * Math.sin(pitch * DEG), range * Math.cos(pitch * DEG) * Math.sin(turn * DEG)];
+
+/**
+ * The slice through a body that the target is read against: upright through a
+ * dome, along x on both sides, and level with the jet through a fan or cone.
+ */
+export function sliceOf(solid: Solid): { faces: Point3[][]; edges: Point3[][] } {
+	if (solid.kind !== 'dome') {
+		const azimuth: [number, number] = solid.kind === 'fan' ? solid.azimuth : [-solid.half, solid.half];
+		const face: Point3[] = [[0, 0, 0], ...turnsOf(azimuth).map((turn) => ahead(turn, 0, solid.range))];
+		return { faces: [face], edges: [[...face, face[0]]] };
+	}
+	const half = (side: 1 | -1) => solid.profile.map(([x, y]): Point3 => [side * x, y, 0]);
+	const closed = (side: 1 | -1): Point3[] => (solid.profile[0][0] === 0 ? half(side) : [[0, 0, 0], ...half(side)]);
+	return { faces: [closed(1), closed(-1)], edges: [half(1), half(-1)] };
 }
 
 /** Upright slice through what a turning radar covers, cut at a ceiling. Starts and ends at the radar. */
 export function beamProfile(elevation: [number, number], range: number, ceiling: number): Point[] {
 	const low = Math.max(0, elevation[0]);
-	const high = Math.min(180 - 1e-6, elevation[1]);
+	const high = Math.min(90, elevation[1]);
 	// The edge meets the ceiling at this elevation, which needs a point of its own for a sharp corner.
 	const corner = range > ceiling ? Math.asin(ceiling / range) / DEG : 90;
 	const angles = Array.from({ length: 49 }, (_, i) => low + ((high - low) * i) / 48);
@@ -49,16 +71,6 @@ export function beamProfile(elevation: [number, number], range: number, ceiling:
 			return [Math.max(0, slant * Math.cos(angle * DEG)), slant * Math.sin(angle * DEG)];
 		});
 	return [[0, 0], ...arc, [0, 0]];
-}
-
-/** What a nose radar covers, with everything above the level of the jet taken off. x is ahead. */
-export function fan(azimuth: [number, number], elevation: [number, number], range: number, look: Pick<Solid, 'colour' | 'face' | 'skin' | 'dashed'>): Solid {
-	const point = (turn: number, pitch: number): Point3 => [range * Math.cos(pitch * DEG) * Math.cos(turn * DEG), range * Math.sin(pitch * DEG), range * Math.cos(pitch * DEG) * Math.sin(turn * DEG)];
-	const lowest = Math.max(-90, Math.min(0, elevation[0]));
-	const turns = Array.from({ length: TURNS + 1 }, (_, i) => azimuth[0] + ((azimuth[1] - azimuth[0]) * i) / TURNS);
-	const strips = turns.map((turn) => [...Array.from({ length: 13 }, (_, i) => point(turn, (lowest * i) / 12)), [0, 0, 0] as Point3]);
-	const face: Point3[] = [[0, 0, 0], ...turns.map((turn) => point(turn, 0))];
-	return { ...look, strips, faces: [face], edges: [[...face, face[0]]] };
 }
 
 /** A round step for grid lines, so that about `count` of them fit. */

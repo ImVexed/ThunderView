@@ -30,4 +30,9 @@
 	small {
 		color: var(--ink-3);
 	}
+	@media (max-width: 640px) {
+		.carriers {
+			max-width: 136px;
+		}
+	}
 </style>
