@@ -1,0 +1,238 @@
+/*
+ * Green marks night vision, and --s1 to --s5 mark the rows being compared. The
+ * order of those five was checked for colour-blind readers, so keep it.
+ */
+:root {
+	--ground: #0d0f0e;
+	--panel: #141716;
+	--raised: #1d211f;
+	--line: #282d2a;
+	--line-strong: #414945;
+	--ink: #edf0ec;
+	--ink-2: #aab1ab;
+	--ink-3: #7d867f;
+	/* RGB triple for thermal devices and highlights, each with its own alpha. */
+	--heat: 255 255 255;
+	--you: #338ced;
+	--threat: #e76624;
+	--night: #3ecb76;
+	--on-night: #05170c;
+	--shade: 0 0 0;
+	--s1: #338ced;
+	--s2: #e76624;
+	--s3: #00a888;
+	--s4: #d28e05;
+	--s5: #e24d8b;
+	/* RGB triple for the shade of the best values in a column. How good the value is sets the alpha. */
+	--best: 46 140 130;
+	--sky-top: #0c1114;
+	--sky-low: #1a2022;
+	--gutter: clamp(10px, 1vw, 18px);
+	color-scheme: dark;
+}
+:root[data-theme='light'] {
+	--ground: #e6e9e4;
+	--panel: #f3f5f1;
+	--raised: #ffffff;
+	--line: #d0d5ce;
+	--line-strong: #a3aba2;
+	--ink: #131614;
+	--ink-2: #454d47;
+	--ink-3: #626a64;
+	--heat: 12 15 13;
+	--you: #1f6fd1;
+	--threat: #c94a12;
+	--night: #1b8345;
+	--on-night: #ffffff;
+	--shade: 60 70 62;
+	--s1: #257de0;
+	--s2: #f47230;
+	--s3: #00b894;
+	--s4: #f2a600;
+	--s5: #ee7fac;
+	--best: 60 170 155;
+	--sky-top: #dfe8ee;
+	--sky-low: #f3f5f1;
+	color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	background: var(--ground);
+	color: var(--ink);
+	font: 400 14px/1.4 'Archivo Variable', system-ui, sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+figure,
+ol,
+ul {
+	margin: 0;
+	padding: 0;
+}
+ol,
+ul {
+	list-style: none;
+}
+a {
+	color: inherit;
+}
+img,
+svg,
+canvas {
+	display: block;
+}
+button,
+input,
+select {
+	font: inherit;
+	color: inherit;
+}
+button {
+	cursor: pointer;
+}
+:focus-visible {
+	outline: 2px solid var(--you);
+	outline-offset: 2px;
+}
+h1,
+h2 {
+	font-size: 16px;
+	font-weight: 680;
+	line-height: 1.3;
+}
+h2 {
+	font-size: 15px;
+}
+/* A row of filters. The page title opens it. */
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	margin-bottom: 8px;
+}
+.toolbar .count {
+	margin-left: auto;
+	color: var(--ink-3);
+}
+/* A table and the charts of its picked rows, side by side. Together they fill the window. */
+.split {
+	display: grid;
+	grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+	gap: 12px;
+	height: calc(100dvh - 92px);
+	min-height: 560px;
+}
+/* For tables with many columns. */
+.split.wide {
+	grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+}
+.split > .panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	min-height: 0;
+	overflow-y: auto;
+}
+@media (max-width: 1250px) {
+	.split {
+		display: flex;
+		flex-direction: column-reverse;
+		height: auto;
+	}
+	.split > .panel {
+		overflow: visible;
+	}
+	.split > :not(.panel) {
+		max-height: 88dvh;
+	}
+}
+.num {
+	font-variant-numeric: tabular-nums;
+}
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Buttons and fields share one shape. */
+.button,
+.field {
+	height: 28px;
+	padding: 0 10px;
+	border: 1px solid var(--line-strong);
+	border-radius: 4px;
+	background: var(--panel);
+}
+a.button {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+}
+.button:hover {
+	background: var(--raised);
+}
+.button[aria-pressed='true'],
+.button[aria-current] {
+	background: var(--ink);
+	border-color: var(--ink);
+	color: var(--ground);
+}
+
+input[type='range'] {
+	appearance: none;
+	width: 100%;
+	height: 24px;
+	margin: 0;
+	background: transparent;
+	cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+	height: 4px;
+	border-radius: 2px;
+	background: var(--line-strong);
+}
+input[type='range']::-moz-range-track {
+	height: 4px;
+	border-radius: 2px;
+	background: var(--line-strong);
+}
+input[type='range']::-webkit-slider-thumb {
+	appearance: none;
+	width: 18px;
+	height: 18px;
+	margin-top: -7px;
+	border-radius: 50%;
+	border: 3px solid var(--ground);
+	background: var(--ink);
+}
+input[type='range']::-moz-range-thumb {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	border: 3px solid var(--ground);
+	background: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
