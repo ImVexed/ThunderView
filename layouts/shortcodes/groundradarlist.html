@@ -1,8 +1,16 @@
+{{- /* wpcost and units.csv spell some units with capitals (germ_flakpz_1a2_Gepard); tank file names are lower case. */}}
+{{- $wpKeys := newScratch }}
+{{- range $key, $val := $.Site.Data.config.wpcost }}
+	{{- $wpKeys.Set (lower $key) $key }}
+{{- end }}
+
 {{- $entries := slice}}
 {{- range $i, $val := $.Site.Data.gamedata.units.tankmodels }}
 	{{- if and (not (in $i "_race")) (not (in $i "_cup"))}}
-		{{- if and (.onRadarAs) (.sensors) }}
+		{{- /* onRadarAs is not required: gun anti-air with a search radar (Gepard, ZSU-23-4, M247) no longer sets it. */}}
+		{{- if .sensors }}
 			{{- $cost := 0 }}
+			{{- $unit := $i }}
 			{{- $presetname := (strings.TrimSuffix "_default" $val.weapon_presets.preset.name) }}
 
 			{{- if (index $.Site.Data.config.wpcost $i)}}
@@ -11,11 +19,18 @@
 			{{- if (index $.Site.Data.config.wpcost $presetname)}}
 				{{- $cost = (index $.Site.Data.config.wpcost $presetname).economicRankHistorical}}
 			{{- end }}
+			{{- /* Newer vehicles share one preset, so its name no longer gives the unit's spelling. */}}
+			{{- if not $cost }}
+				{{- with $wpKeys.Get (lower $i) }}
+					{{- $unit = . }}
+					{{- $cost = (index $.Site.Data.config.wpcost .).economicRankHistorical}}
+				{{- end }}
+			{{- end }}
 
 			{{- if $cost }}
 				{{- $realcost := add (div (float $cost ) 3.0) 1.0}}
 				{{- $br := partial "round.html" (dict "num" $realcost "power" 1 )}}
-				{{- $entries = $entries | append (dict "i" $i "val" $val "br" $br)}}
+				{{- $entries = $entries | append (dict "i" $i "unit" $unit "val" $val "br" $br)}}
 			{{ end }}
 		{{- end }}
 	{{- end }}
@@ -26,7 +41,50 @@
 
 This information probably isn't completely correct. If you find something incorrect please report it on github here:
 https://github.com/ImVexed/ThunderView/issues
+<style>
+	/* The list and the tools above it; as wide as the table, so the tools end over the checkboxes. */
+	.radar-list {
+		display: flex;
+		flex-direction: column;
+		flex: none;
+	}
+	.radar-tools {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.75rem;
+		margin: 0.75rem 0.3rem 0.2rem;
+	}
+	.radar-tools button {
+		padding: 0.25rem 0.75rem;
+		border: 1px solid #383838;
+		border-radius: 6px;
+		background: #141e24;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	.radar-tools button:hover,
+	.radar-tools button:focus-visible {
+		border-color: #b8b8b8;
+	}
+	#radarlist td.radar-toggle-cell {
+		text-align: center;
+	}
+	#radarlist input.radar-toggle {
+		width: 1rem;
+		height: 1rem;
+		margin: 0;
+		vertical-align: middle;
+		cursor: pointer;
+	}
+</style>
 <div style="display: flex; max-width: 50vw;">
+	<div class="radar-list">
+	<div class="radar-tools">
+		<span id="radarShownCount" role="status"></span>
+		<button type="button" id="radarToggleAll">Deselect all</button>
+	</div>
 	<table id="radarlist" class="spaced" data-sortable="true" style="background: #141e24; min-width: max-content;margin: 0.3rem;">
 		<tr>
 			<th>Vehicle</th>
@@ -37,9 +95,10 @@ https://github.com/ImVexed/ThunderView/issues
 			<th>Tracking Range</th>
 			<th>Tracking Power</th>
 			<th>IRST Range</th>
+			<th title="Show on the chart">Chart</th>
 		</tr>
 		{{- range sort $entries "br" "desc" }}
-			{{- $name := partial "tankname.html" (dict "tankname" .i "presetname" (strings.TrimSuffix "_default" .val.weapon_presets.preset.name)) }}
+			{{- $name := partial "tankname.html" (dict "tankname" .unit "presetname" (strings.TrimSuffix "_default" .val.weapon_presets.preset.name)) }}
 			{{- if $name }}
 				{{- $searchRadar := .val.sensors }}
 				{{- $trackRadar := .val.sensors }}
@@ -55,7 +114,8 @@ https://github.com/ImVexed/ThunderView/issues
 				{{- end }}
 
 				{{- range $sensor := $sensors }}
-					{{- $sensorName = (strings.TrimPrefix "gameData/sensors/" (strings.TrimSuffix ".blk" $sensor.blk)) }}
+					{{- /* References spell the folder gameData or gamedata, and not always the file name's case; sensor files are lower case. */}}
+					{{- $sensorName = lower (replaceRE "(?i)^.*/|\\.blk$" "" $sensor.blk) }}
 
 					{{- $sensorData := (index $.Site.Data.gamedata.sensors $sensorName) }}
 
@@ -81,11 +141,19 @@ https://github.com/ImVexed/ThunderView/issues
 				{{- $widestPattern := .val.sensors }}
 				{{- $searchZoneAzimuthWidth := 0 }}
 				{{- $searchZoneElevationWidth := 0 }}
-				{{- /* Dynamically select widest vertical scan pattern across all available patterns */}}
+				{{- /* The table's search zone and speed come from the search pattern that covers the most sky. */}}
+				{{- $zonePattern := .val.sensors }}
+				{{- $zoneAzimuthWidth := 0 }}
+				{{- $zoneElevationWidth := 0 }}
+				{{- /* Dynamically select widest vertical scan pattern across all available patterns, for the chart */}}
 				{{- if and $searchRadar $searchRadar.scanPatterns }}
 					{{- $.Scratch.Set "bestElevWidth" 0 }}
 					{{- $.Scratch.Set "bestAzWidth" 0 }}
 					{{- $.Scratch.Set "bestPattern" $widestPattern }}
+					{{- $.Scratch.Set "zoneArea" 0 }}
+					{{- $.Scratch.Set "zoneAzWidth" 0 }}
+					{{- $.Scratch.Set "zoneElevWidth" 0 }}
+					{{- $.Scratch.Set "zonePattern" false }}
 					{{- range $k, $pat := $searchRadar.scanPatterns }}
 						{{- $major := 0 }}
 						{{- $minor := 0 }}
@@ -109,10 +177,27 @@ https://github.com/ImVexed/ThunderView/issues
 							{{- $.Scratch.Set "bestAzWidth" $azW }}
 							{{- $.Scratch.Set "bestPattern" $pat }}
 						{{- end }}
+						{{- /* Search patterns are named search…; lock, losLock, track and parking are not search zones. */}}
+						{{- $area := mul $azW $elW }}
+						{{- if and (strings.HasPrefix (lower $k) "search") (gt $area ($.Scratch.Get "zoneArea")) }}
+							{{- $.Scratch.Set "zoneArea" $area }}
+							{{- $.Scratch.Set "zoneAzWidth" $azW }}
+							{{- $.Scratch.Set "zoneElevWidth" $elW }}
+							{{- $.Scratch.Set "zonePattern" $pat }}
+						{{- end }}
 					{{- end }}
 					{{- $searchZoneAzimuthWidth = ($.Scratch.Get "bestAzWidth") }}
 					{{- $searchZoneElevationWidth = ($.Scratch.Get "bestElevWidth") }}
 					{{- $widestPattern = ($.Scratch.Get "bestPattern") }}
+					{{- /* A radar with no pattern named search… keeps the tallest pattern in the table too. */}}
+					{{- $zonePattern = $widestPattern }}
+					{{- $zoneAzimuthWidth = $searchZoneAzimuthWidth }}
+					{{- $zoneElevationWidth = $searchZoneElevationWidth }}
+					{{- if $.Scratch.Get "zonePattern" }}
+						{{- $zonePattern = ($.Scratch.Get "zonePattern") }}
+						{{- $zoneAzimuthWidth = ($.Scratch.Get "zoneAzWidth") }}
+						{{- $zoneElevationWidth = ($.Scratch.Get "zoneElevWidth") }}
+					{{- end }}
 				{{- end }}
 
 				{{- $searchRange := 0 }}
@@ -133,12 +218,15 @@ https://github.com/ImVexed/ThunderView/issues
 					{{- end }}
 				{{- end }}
 
+				{{- /* A row's checkbox names its chart entry by position; -1 for a row the chart does not draw. */}}
+				{{- $chartId := -1 }}
 				{{- if and (gt $searchRange 0) $widestPattern.azimuthLimits }}
+					{{- $chartId = len $searchRadars }}
 					{{- $searchRadars = $searchRadars | append (dict "name" $name "maxElevation" $searchZoneElevationWidth "maxRange" $searchRange )}}
 				{{- end }}
 
 				{{- if (gt $searchRange 0)}}
-					{{- $rowEntries = $rowEntries | append (dict "name" $name "br" .br "searchRange" $searchRange "widestPattern" $widestPattern "trackRadar" $trackRadar "irstTrack" $irstTrack "searchZoneAzimuthWidth" $searchZoneAzimuthWidth "searchZoneElevationWidth" $searchZoneElevationWidth)}}
+					{{- $rowEntries = $rowEntries | append (dict "name" $name "br" .br "searchRange" $searchRange "zonePattern" $zonePattern "trackRadar" $trackRadar "irstTrack" $irstTrack "searchZoneAzimuthWidth" $zoneAzimuthWidth "searchZoneElevationWidth" $zoneElevationWidth "chartId" $chartId)}}
 				{{- end}}
 			{{- end }}
 		{{- end }}
@@ -148,14 +236,14 @@ https://github.com/ImVexed/ThunderView/issues
 				<td data-sort-value="{{ .name }}">{{ .name }}</td>
 				<td data-sort-value="{{ .br }}">{{ .br }}</td>
 				<td data-sort-value="{{ .searchRange }}">{{- math.Round (div .searchRange 1000) }}km</td>
-				<td data-sort-value="{{ if .widestPattern.azimuthLimits }}{{ mul .searchZoneAzimuthWidth .searchZoneElevationWidth }}{{ else }}0{{ end }}">
-					{{- if .widestPattern.azimuthLimits }}
+				<td data-sort-value="{{ if .zonePattern.azimuthLimits }}{{ mul .searchZoneAzimuthWidth .searchZoneElevationWidth }}{{ else }}0{{ end }}">
+					{{- if .zonePattern.azimuthLimits }}
 						{{ .searchZoneAzimuthWidth }}x{{ .searchZoneElevationWidth }}
 					{{- end }}
 				</td>
-				<td data-sort-value="{{ if .widestPattern.azimuthLimits }}{{ .widestPattern.period }}{{ else }}0{{ end }}">
-					{{- if .widestPattern.azimuthLimits }}
-						{{ .widestPattern.period }}s
+				<td data-sort-value="{{ if .zonePattern.azimuthLimits }}{{ .zonePattern.period }}{{ else }}0{{ end }}">
+					{{- if .zonePattern.azimuthLimits }}
+						{{ div (math.Round (mul .zonePattern.period 100)) 100 }}s
 					{{- end }}
 				</td>
 				<td data-sort-value="{{ if .trackRadar.rangeMax }}{{ .trackRadar.rangeMax }}{{ else }}0{{ end }}">
@@ -173,9 +261,15 @@ https://github.com/ImVexed/ThunderView/issues
 						{{ div .irstTrack.transivers.irstTrack.rangeMax 1000 }}km
 					{{- end }}
 				</td>
+				<td class="radar-toggle-cell" data-sort-value="{{ if ge .chartId 0 }}1{{ else }}0{{ end }}">
+					{{- if ge .chartId 0 }}
+						<input type="checkbox" class="radar-toggle" data-radar="{{ .chartId }}" checked aria-label="Show {{ .name }} on the chart">
+					{{- end }}
+				</td>
 			</tr>
 		{{- end }}
 	</table>
+	</div>
 
 {{ partial "table-sort.html" . }}
 
@@ -183,8 +277,9 @@ https://github.com/ImVexed/ThunderView/issues
 </div>
 <script>
 	let radars = [
-	{{- range $radar := $searchRadars }}
+	{{- range $id, $radar := $searchRadars }}
 	{
+		id: {{ $id }},
 		name: "{{- $radar.name }}",
 		maxRange: {{- $radar.maxRange }},
 		maxElevation: {{- $radar.maxElevation }}
@@ -196,28 +291,37 @@ https://github.com/ImVexed/ThunderView/issues
 	function getRandomColor(usedColors) {
 		const maxTries = 100;
 		let tries = 0;
+		// The candidate furthest from the colours in use, for when none is far enough: black does not show on this page.
+		let best = null;
+		let bestDistance = -1;
 
 		while (tries < maxTries) {
-			const r = Math.floor(Math.random() * 256);
-			const g = Math.floor(Math.random() * 256);
-			const b = Math.floor(Math.random() * 256);
+			// No channel below 64, so a line never comes out too dark to see on this page.
+			const r = 64 + Math.floor(Math.random() * 192);
+			const g = 64 + Math.floor(Math.random() * 192);
+			const b = 64 + Math.floor(Math.random() * 192);
 			const newColor = `rgb(${r}, ${g}, ${b})`;
+			const distance = Math.min(...usedColors.map((usedColor) => colorDistance(newColor, usedColor)));
 
-			if (usedColors.every((usedColor) => colorDistance(newColor, usedColor) >= 100)) {
+			if (distance >= 100) {
 				usedColors.push(newColor);
 				return {
 					borderColor: newColor,
 					backgroundColor: `rgba(${r}, ${g}, ${b}, 0.15)`,
 				};
 			}
+			if (distance > bestDistance) {
+				bestDistance = distance;
+				best = { r, g, b, newColor };
+			}
 
 			tries++;
 		}
 
-		console.error(`Unable to generate a new color after ${maxTries} tries`);
+		usedColors.push(best.newColor);
 		return {
-			borderColor: 'black',
-			backgroundColor: 'rgba(0, 0, 0, 0.3)',
+			borderColor: best.newColor,
+			backgroundColor: `rgba(${best.r}, ${best.g}, ${best.b}, 0.15)`,
 		};
 	}
 
@@ -335,6 +439,11 @@ https://github.com/ImVexed/ThunderView/issues
 				},
 				legend: {
 					position: "bottom",
+					// Only the radars that are drawn; the table's checkboxes bring the others back.
+					labels: {
+						filter: (item) => !item.hidden,
+					},
+					onClick: (event, item) => setRadarsShown([item.datasetIndex], false),
 				},
 				tooltip: {
 					enabled: true,
@@ -357,4 +466,69 @@ https://github.com/ImVexed/ThunderView/issues
 			},
 		},
 	});
+
+	// The table's checkboxes and the button above it choose which radars the chart draws.
+	const radarTable = document.getElementById("radarlist");
+	const toggleAllButton = document.getElementById("radarToggleAll");
+	const shownCount = document.getElementById("radarShownCount");
+	// Checkboxes carry a radar's position in the page's list; the chart's datasets follow the sorted order.
+	const datasetOf = {};
+	radars.forEach((radar, index) => {
+		datasetOf[radar.id] = index;
+	});
+
+	function radarToggles() {
+		return Array.from(radarTable.querySelectorAll("input.radar-toggle"));
+	}
+
+	// The axes fit the radars that are drawn, so a few short-range ones are not lost in a corner.
+	function fitAxes() {
+		const shown = radars.filter((radar, index) => radarChart.isDatasetVisible(index));
+		if (!shown.length) return;
+		const scales = radarChart.options.scales;
+		scales.x.min = 0;
+		scales.x.max = Math.max(...shown.map((radar) => radar.maxRange));
+		scales.y.min = 1;
+		scales.y.max = Math.max(1, ...shown.map((radar) => radar.maxRange * Math.sin((radar.maxElevation * Math.PI) / 180)));
+	}
+
+	// Brings the checkboxes, the count and the button in line with what the chart draws.
+	function syncToggles() {
+		const boxes = radarToggles();
+		let shown = 0;
+		boxes.forEach((box) => {
+			const visible = radarChart.isDatasetVisible(datasetOf[box.dataset.radar]);
+			box.checked = visible;
+			// Lets a click on the column's heading sort the drawn radars together.
+			box.parentElement.setAttribute("data-sort-value", visible ? "1" : "0");
+			if (visible) shown++;
+		});
+		shownCount.textContent = shown + " of " + boxes.length + " on the chart";
+		toggleAllButton.textContent = shown ? "Deselect all" : "Select all";
+	}
+
+	function setRadarsShown(datasetIndexes, shown) {
+		datasetIndexes.forEach((index) => radarChart.setDatasetVisibility(index, shown));
+		fitAxes();
+		radarChart.update();
+		syncToggles();
+	}
+
+	// Sorting rebuilds the table around the same rows, so the listener sits on the table.
+	radarTable.addEventListener("change", (event) => {
+		const box = event.target;
+		if (!box.classList || !box.classList.contains("radar-toggle")) return;
+		setRadarsShown([datasetOf[box.dataset.radar]], box.checked);
+	});
+
+	toggleAllButton.addEventListener("click", () => {
+		const anyShown = radars.some((radar, index) => radarChart.isDatasetVisible(index));
+		setRadarsShown(radars.map((radar, index) => index), !anyShown);
+	});
+
+	// A ticked box takes its curve's colour, which ties the row to the line.
+	radarToggles().forEach((box) => {
+		box.style.accentColor = radarChart.data.datasets[datasetOf[box.dataset.radar]].borderColor;
+	});
+	syncToggles();
 </script>
