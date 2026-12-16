@@ -128,14 +128,17 @@ export function readZones(rocket: Block): LaunchZone[] {
 	return numberedBlocks(block(rocket.guidance), 'table').flatMap((table) => {
 		const fighter = pair(table.fighterMach);
 		const target = pair(table.targetMach);
-		const min = Array.isArray(table.rangeMin) ? table.rangeMin.map((value) => num(value)) : [];
-		const max = Array.isArray(table.rangeMax) ? table.rangeMax.map((value) => num(value)) : [];
-		if (!fighter || !target || target[0] !== 0.9 || table.targetMach2Mult !== -1 || min.length !== 4 || max.length !== 4) return [];
+		const four = (value: Json | undefined) => (Array.isArray(value) && value.length === 4 ? value.map((entry) => Math.round(num(entry))) : null);
+		const max = four(table.rangeMax);
+		if (!fighter || !target || target[0] !== 0.9 || table.targetMach2Mult !== -1 || !max) return [];
+		const evading = four(table.rangeMaxDogfight) ?? [0, 0, 0, 0];
 		return fighter.map((fighterMach, i): LaunchZone => ({
 			altitude: num(table.altitude),
 			fighterMach,
-			tail: [Math.round(min[i * 2]), Math.round(max[i * 2])],
-			head: [Math.round(min[i * 2 + 1]), Math.round(max[i * 2 + 1])]
+			tail: max[i * 2],
+			head: max[i * 2 + 1],
+			dogfightTail: evading[i * 2],
+			dogfightHead: evading[i * 2 + 1]
 		}));
 	});
 }

@@ -1,15 +1,9 @@
-export interface Page {
-	path: string;
-	title: string;
-	question: string;
-}
-
-/** The site's pages, in menu order. */
+/** The site's pages, in menu order. `rows` names the count shown beside each title. */
 export const PAGES = [
-	{ path: '/ground-thermals/', title: 'Ground thermals', question: 'Who sees you through smoke and dark?' },
-	{ path: '/air-thermals/', title: 'Air thermals', question: 'Which aircraft can spot you at night?' },
-	{ path: '/sam/', title: 'SAM', question: 'How long until that missile arrives?' },
-	{ path: '/groundradar/', title: 'Ground radar', question: 'Whose scope are you on?' },
-	{ path: '/radar/', title: 'Air radar', question: 'Who sees and shoots first, head on?' },
-	{ path: '/missile-flight/', title: 'Missiles', question: 'Which missile is still fast at the end?' }
-] as const satisfies Page[];
+	{ path: '/ground-thermals/', title: 'Ground thermals', rows: 'ground' },
+	{ path: '/air-thermals/', title: 'Air thermals', rows: 'air' },
+	{ path: '/sam/', title: 'SAMs', rows: 'sams' },
+	{ path: '/groundradar/', title: 'Ground radars', rows: 'groundRadars' },
+	{ path: '/radar/', title: 'Air radars', rows: 'airRadars' },
+	{ path: '/missile-flight/', title: 'Air-to-air missiles', rows: 'missiles' }
+] as const;

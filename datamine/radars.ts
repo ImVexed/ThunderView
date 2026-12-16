@@ -1,6 +1,6 @@
-import type { AirRadar, GroundRadar, GroundRadarUnit, RadarBeam, ScanPattern } from '../src/lib/model/types.ts';
+import type { AirRadar, GroundRadar, GroundRadarSet, RadarBeam, ScanPattern } from '../src/lib/model/types.ts';
 import { block, isBlock, list, num, pair, readFolder, type Block } from './source.ts';
-import { refOf, unitOf, type SourceUnit } from './units.ts';
+import { refOf, type SourceUnit } from './units.ts';
 
 let sensors: Map<string, Block> | null = null;
 function sensorsOf(unit: SourceUnit): [string, Block][] {
@@ -149,7 +149,7 @@ function patternOf(key: string, pattern: Block): ScanPattern | null {
 }
 
 /** The radar a ground vehicle searches the sky with, or null when it has none. */
-export function readGroundRadar(unit: SourceUnit): GroundRadarUnit | null {
+function groundRadarOf(unit: SourceUnit): GroundRadar | null {
 	if (unit.domain !== 'ground' || unit.cls !== 'spaa') return null;
 	const fitted = sensorsOf(unit);
 	for (const [id, file] of fitted) {
@@ -175,7 +175,7 @@ export function readGroundRadar(unit: SourceUnit): GroundRadarUnit | null {
 		);
 		const optical = trackers.filter(({ name, value }) => /track$/i.test(name) && !isRadar(value)).map(({ value }) => num(value.range));
 		const irst = trackers.filter(({ name }) => /^irst/i.test(name)).map(({ value }) => num(value.range));
-		const radar: GroundRadar = {
+		return {
 			id,
 			name: String(file.name ?? id),
 			passive: !isRadar(block(transceivers[key])),
@@ -185,7 +185,20 @@ export function readGroundRadar(unit: SourceUnit): GroundRadarUnit | null {
 			track,
 			optical: Math.max(0, ...optical, ...irst)
 		};
-		return { ...unitOf(unit), radar };
 	}
 	return null;
+}
+
+/** Every ground radar once, with the vehicles that carry it. */
+export function readGroundRadars(units: SourceUnit[]): GroundRadarSet[] {
+	const sets = new Map<string, GroundRadarSet>();
+	for (const unit of units) {
+		const radar = groundRadarOf(unit);
+		if (!radar) continue;
+		const key = JSON.stringify(radar);
+		const set = sets.get(key) ?? { ...radar, id: [...sets.values()].some(({ id }) => id === radar.id) ? `${radar.id}-${sets.size}` : radar.id, carriers: [] };
+		set.carriers.push(refOf(unit));
+		sets.set(key, set);
+	}
+	return [...sets.values()];
 }

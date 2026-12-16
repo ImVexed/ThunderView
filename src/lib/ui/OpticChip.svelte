@@ -24,10 +24,9 @@
 	.chip {
 		display: grid;
 		place-items: center;
-		width: 24px;
-		height: 22px;
-		border-radius: 3px;
-		font-size: 12px;
+		width: 19px;
+		height: 16px;
+		font-size: 11px;
 		font-weight: 650;
 		font-variant-numeric: tabular-nums;
 		line-height: 1;

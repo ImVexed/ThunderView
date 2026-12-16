@@ -8,20 +8,22 @@
 	const ROWS: { moment: Moment; label: string }[] = [
 		{ moment: 'sees', label: 'Sees the other' },
 		{ moment: 'locks', label: 'Locks on' },
-		{ moment: 'shoots', label: 'Can shoot' },
+		{ moment: 'shoots', label: 'Shoots' },
+		{ moment: 'active', label: 'Seeker goes active' },
 		{ moment: 'hits', label: 'Missile hits' }
 	];
-	const ROW = 46;
-	const TOP = 8;
-	const BOTTOM = 32;
+	const TOP = 4;
+	const BOTTOM = 26;
 	let width = $state(1200);
+	/** Narrow screens put the words above the line rather than beside it. */
+	const ROW = $derived(width > 700 ? 30 : 48);
 	const left = $derived(width > 700 ? 170 : 34);
 	const right = $derived(width > 700 ? 190 : 34);
 	const plot = $derived(width - left - right);
 	const x = (time: number) => left + (time / duel.length) * plot;
-	const height = ROWS.length * ROW + TOP + BOTTOM;
+	const height = $derived(ROWS.length * ROW + TOP + BOTTOM);
 	const ticks = $derived.by(() => {
-		const gap = [5, 10, 20, 50, 100].find((step) => duel.start / 1000 / step <= width / 70) ?? 50;
+		const gap = [5, 10, 20, 50, 100].find((step) => duel.start / 1000 / step <= width / 130) ?? 50;
 		return Array.from({ length: Math.floor(duel.start / 1000 / gap) + 1 }, (_, i) => i * gap);
 	});
 	const rows = $derived(

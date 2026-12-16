@@ -1,4 +1,4 @@
-import type { Nation, Seeker, Station, UnitClass } from './types.ts';
+import type { Nation, Station, UnitClass } from './types.ts';
 
 export const NATION_LABEL: Record<Nation, string> = {
 	usa: 'USA',
@@ -31,14 +31,5 @@ export const STATION_LABEL: Record<Station, string> = {
 	pilot: 'Pilot',
 	pod: 'Pod'
 };
-
-export const SEEKER_LABEL: Record<Seeker, string> = {
-	ir: 'Heat-seeking',
-	sarh: 'Semi-active radar',
-	arh: 'Active radar',
-	command: 'Steered by the launcher',
-	antirad: 'Anti-radiation'
-};
-export const SEEKER_SHORT: Record<Seeker, string> = { ir: 'IR', sarh: 'SARH', arh: 'ARH', command: 'SACLOS', antirad: 'ARM' };
 
 export const km = (metres: number, digits = metres < 9950 ? 1 : 0) => (metres / 1000).toFixed(digits);

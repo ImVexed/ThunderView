@@ -3,12 +3,12 @@
 	import { PAGES } from '#lib/pages.ts';
 </script>
 
-<svelte:head><title>{page.status}: ThunderView</title></svelte:head>
+<svelte:head><title>{page.status} | ThunderView</title></svelte:head>
 
-<h1>{page.status === 404 ? 'Nothing on this scope' : 'This page broke'}</h1>
-<p class="lead">{page.status === 404 ? 'There is no page at this address.' : page.error?.message}</p>
+<h1>{page.status === 404 ? 'Page not found' : 'Error'}</h1>
+<p>{page.status === 404 ? 'There is no page at this address.' : page.error?.message}</p>
 <ul>
-	{#each PAGES as { path, title, question } (path)}<li><a href={path}>{title}</a>: {question}</li>{/each}
+	{#each PAGES as { path, title } (path)}<li><a href={path}>{title}</a></li>{/each}
 </ul>
 
 <style>

@@ -27,19 +27,19 @@
 	fieldset {
 		display: flex;
 		align-items: center;
-		gap: 12px;
+		gap: 8px;
 		border: 0;
 		margin: 0;
 		padding: 0;
-		height: 34px;
+		height: 28px;
 	}
 	.label {
 		white-space: nowrap;
-		min-width: 8.2em;
+		min-width: 7.6em;
 	}
 	.slider {
 		position: relative;
-		width: 190px;
+		width: 150px;
 		height: 24px;
 	}
 	.slider::before {

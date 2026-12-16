@@ -1,7 +1,7 @@
 import { detectionRange } from '#lib/model/radar.ts';
 import type { AirRadar, Fighter, FlightModel, Missile } from '#lib/model/types.ts';
 import { atmosphere } from '#lib/sim/atmosphere.ts';
-import { fly } from '#lib/sim/missile.ts';
+import { fly, type Sample } from '#lib/sim/missile.ts';
 
 /** Radar cross-section every jet starts from, before the stealth figure in the game files. */
 export const JET_RCS = 5;
@@ -34,7 +34,7 @@ function correctionsOf(missile: Missile): [number, number][] {
 			.filter(({ fighterMach }) => fighterMach === 0.9)
 			.map(({ altitude, head }): [number, number] => {
 				const speed = 0.9 * atmosphere(altitude).sound;
-				return [altitude, Math.min(1, head[1] / simulatedRange(missile.flight, altitude, speed, speed))];
+				return [altitude, Math.min(1, head / simulatedRange(missile.flight, altitude, speed, speed))];
 			})
 			.sort(([a], [b]) => a - b);
 		corrections.set(missile.id, known);
@@ -65,7 +65,8 @@ export interface Contender {
 	mach: number;
 }
 
-export type Moment = 'sees' | 'locks' | 'shoots' | 'hits';
+/** `active` is when the missile's own radar takes over and the launcher can turn away. */
+export type Moment = 'sees' | 'locks' | 'shoots' | 'active' | 'hits';
 export interface Happening {
 	moment: Moment;
 	/** Seconds after the start. */
@@ -81,8 +82,8 @@ export interface Side {
 	locks: number;
 	shoots: number;
 	happenings: Happening[];
-	/** Where the missile is, in metres flown towards the other jet, every tenth of a second after launch. */
-	shot: number[];
+	/** The missile every tenth of a second after launch. Its `x` counts from where it was fired. */
+	shot: Sample[];
 }
 
 export interface Duel {
@@ -117,7 +118,7 @@ export function playDuel(contenders: [Contender, Contender], altitude: number): 
 		add('sees', range.sees);
 		add('locks', range.locks);
 		add('shoots', range.shoots);
-		let shot: number[] = [];
+		let shot: Sample[] = [];
 		const { missile } = contenders[i];
 		if (missile && range.shoots > 0) {
 			const flight = fly(
@@ -125,9 +126,12 @@ export function playDuel(contenders: [Contender, Contender], altitude: number): 
 				{ carrierAltitude: altitude, carrierSpeed: range.speed, targetAltitude: altitude, targetSpeed: -ranges[1 - i].speed, targetDistance: range.shoots },
 				{ step: 0.05, sampleEvery: 0.1 }
 			);
-			shot = flight.samples.map(({ x }) => x);
+			shot = flight.samples;
+			const launch = happenings.at(-1)!;
+			const activates = missile.view?.radar?.activates ?? 0;
+			const active = activates ? shot.find(({ toTarget }) => toTarget <= activates) : undefined;
+			if (active) happenings.push({ moment: 'active', time: launch.time + active.t, distance: Math.max(0, range.shoots - closing * active.t) });
 			if (flight.outcome === 'hit') {
-				const launch = happenings.at(-1)!;
 				happenings.push({ moment: 'hits', time: launch.time + flight.time, distance: Math.max(0, range.shoots - closing * flight.time) });
 			}
 		}

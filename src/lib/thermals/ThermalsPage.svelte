@@ -3,99 +3,61 @@
 	import { query } from '#lib/state/query.svelte.ts';
 	import BrRange, { TOP_RANK, within } from '#lib/ui/BrRange.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
-	import Matrix from './Matrix.svelte';
-	import SightStrip from './SightStrip.svelte';
+	import NationFilter from '#lib/ui/NationFilter.svelte';
+	import Legend from './Legend.svelte';
+	import NationLists from './NationLists.svelte';
 
-	let {
-		title,
-		lead,
-		units,
-		stations,
-		classes,
-		lowest
-	}: {
-		title: string;
-		lead: string;
-		units: OpticsUnit[];
-		stations: readonly Station[];
-		classes: { value: UnitClass | 'all'; label: string }[];
-		lowest: number;
-	} = $props();
+	let { title, units, stations, classes }: { title: string; units: OpticsUnit[]; stations: readonly Station[]; classes: { value: UnitClass | 'all'; label: string }[] } = $props();
 
-	// svelte-ignore state_referenced_locally
-	const view = query({ search: '', from: lowest, to: TOP_RANK, kind: 'all', sight: 'any', unit: '' });
+	const view = query({ search: '', from: 0, to: TOP_RANK, kind: 'all', sight: 'any', hide: [] as string[] });
 
 	const shown = $derived.by(() => {
 		const words = view.search.toLowerCase().trim();
-		return units.filter((unit) => {
-			const optics = Object.values(unit.optics);
-			return (
+		return units.filter(
+			(unit) =>
+				!view.hide.includes(unit.nation) &&
 				within(unit.br, view.from, view.to) &&
 				(view.kind === 'all' || unit.cls === view.kind) &&
-				(view.sight === 'any' || optics.some(({ kind }) => kind === 'thermal') === (view.sight === 'thermal')) &&
+				(view.sight === 'any' || Object.values(unit.optics).some(({ kind }) => kind === 'thermal') === (view.sight === 'thermal')) &&
 				unit.name.toLowerCase().includes(words)
-			);
-		});
+		);
 	});
-	const selected = $derived(units.find((unit) => unit.id === view.unit));
 </script>
 
 <svelte:head>
-	<title>{title}: ThunderView</title>
-	<meta name="description" content={lead} />
+	<title>{title} | ThunderView</title>
+	<meta name="description" content="War Thunder {title.toLowerCase()}: the thermal and night-vision generation of every vehicle, by nation and battle rating." />
 </svelte:head>
 
-<div class="intro">
-	<h1>{title}</h1>
-	<p class="lead">{lead}</p>
-	<SightStrip unit={selected} {stations} onclose={() => (view.unit = '')} />
+<div class="top">
+	<Legend />
+	<div class="toolbar">
+		<h1>{title}</h1>
+		<input class="field" type="search" placeholder="Find a vehicle" aria-label="Find a vehicle" bind:value={view.search} />
+		<NationFilter bind:hidden={view.hide} />
+		<BrRange bind:from={view.from} bind:to={view.to} />
+		<Choice label="Vehicle type" options={classes} bind:value={view.kind} />
+		<Choice label="Sights" options={[{ value: 'any', label: 'Any sight' }, { value: 'thermal', label: 'Thermal' }, { value: 'nv', label: 'Night vision only' }]} bind:value={view.sight} />
+		<span class="count num">{shown.length} of {units.length}</span>
+	</div>
 </div>
 
-<div class="filters">
-	<input class="field" type="search" placeholder="Find a vehicle" aria-label="Find a vehicle" bind:value={view.search} />
-	<BrRange bind:from={view.from} bind:to={view.to} {lowest} />
-	<Choice label="Vehicle type" options={classes} bind:value={view.kind} />
-	<Choice
-		label="Sights"
-		options={[
-			{ value: 'any', label: 'Any sight' },
-			{ value: 'thermal', label: 'Thermal' },
-			{ value: 'nv', label: 'Night vision only' }
-		]}
-		bind:value={view.sight}
-	/>
-	<span class="count num">{shown.length} vehicles</span>
-</div>
-
-<Matrix units={shown} {stations} selected={view.unit} onselect={(id) => (view.unit = id)} />
+<NationLists units={shown} {stations} />
 
 <style>
-	.intro {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: 6px 48px;
-	}
-	.intro > :global(section) {
-		margin-top: 12px;
-	}
-	@media (min-width: 1700px) {
-		.intro {
-			grid-template: auto 1fr / minmax(380px, 1fr) 1236px;
-		}
-		.intro > :global(section) {
-			grid-area: 1 / 2 / span 2;
-			margin: 0;
-		}
-	}
-	.filters {
+	.top {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px 20px;
-		padding: 20px 0 14px;
+		gap: 8px 24px;
+		align-items: end;
 	}
-	.count {
-		margin-left: auto;
-		color: var(--ink-3);
+	.toolbar {
+		flex: 1 1 600px;
+		min-width: 0;
+	}
+	@media (max-width: 700px) {
+		.toolbar {
+			flex-basis: 100%;
+		}
 	}
 </style>

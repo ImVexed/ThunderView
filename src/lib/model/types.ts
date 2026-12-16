@@ -77,22 +77,64 @@ export interface FlightModel {
 	loft: { elevation: number; elevationByRange: Curve; targetElevation: number; angleToAccel: number; omegaMax: number } | null;
 }
 
-/** One row of the game's own launch range tables. Ranges in metres against a Mach 0.9 target. */
+/** One row of the game's own launch range tables. Farthest ranges in metres against a Mach 0.9 target. */
 export interface LaunchZone {
 	altitude: number;
 	fighterMach: number;
 	/** Target flying away. */
-	tail: [min: number, max: number];
+	tail: number;
 	/** Target flying towards the launcher. */
-	head: [min: number, max: number];
+	head: number;
+	/** The same two against a target that turns to evade. */
+	dogfightTail: number;
+	dogfightHead: number;
+}
+
+/** What a homing missile can see. Angles in degrees off its nose, distances in metres. */
+export interface SeekerView {
+	/** How far off the nose a target can be locked before launch. */
+	lockAngle: number;
+	/** How far the seeker turns once the missile flies. */
+	gimbal: number;
+	/** Fastest the seeker follows a target, in degrees per second. */
+	rate: number;
+	heat: {
+		/** Lock range on a jet seen from behind. */
+		rear: number;
+		/** Lock range from any side; 0 for seekers that need the exhaust. */
+		allAspect: number;
+		/** Sees a picture rather than a point of heat. */
+		imaging: boolean;
+		/** Inner field of view that flares must enter to distract it; 0 when there is none. */
+		gate: number;
+		/** Tells flares from jets by their colour. */
+		twoColour: boolean;
+	} | null;
+	radar: {
+		/** Distance at which the seeker sees a target of `rcs` square metres, and the limit beyond that. */
+		range: number;
+		rcs: number;
+		cap: number;
+		/** Distance to the target at which an active seeker switches on; 0 for seekers that need the launcher's radar. */
+		activates: number;
+	} | null;
 }
 
 export interface Missile {
 	id: string;
 	name: string;
 	seeker: Seeker;
+	/** Guidance as the game writes it, such as ARH+IOG+DL. */
+	guidance: string;
+	view: SeekerView | null;
 	/** Pull limit in G. */
 	overload: number;
+	/** Steers with its motor as well as its fins. */
+	thrustVectoring: boolean;
+	/** Seconds after launch before it starts to turn. */
+	steerDelay: number;
+	/** Seconds of thrust. */
+	burn: number;
 	/** Warhead in kilograms of TNT. */
 	tnt: number;
 	/** Proximity fuse radius in metres; 0 for contact fuses. */
@@ -105,22 +147,16 @@ export interface Missile {
 	carriers: UnitRef[];
 }
 
-export interface Sam extends Missile {
-	/** False for missiles only AI-controlled sites fire. */
-	playable: boolean;
-	reach: Reach;
-}
-
-/**
- * Where a ground-launched missile can hit, along rays up from the launcher.
- * `sim/reach.ts` holds the elevation of each ray.
- */
-export interface Reach {
-	/** Nearest and farthest hit on each ray, in metres from the launcher. */
+/** Farthest and nearest hits along rays up from the launcher, in metres. `sim/reach.ts` holds the elevation of each ray. */
+export interface Envelope {
 	near: number[];
 	far: number[];
-	/** Seconds to impact at even steps from near to far; empty when a ray is out of reach. */
-	times: number[][];
+}
+
+export interface Sam extends Missile {
+	/** Where a jet has to be at launch to be hit: flying straight in, or running straight away. */
+	incoming: Envelope;
+	running: Envelope;
 }
 
 /** One way a radar looks for targets. */
@@ -176,8 +212,9 @@ export interface GroundRadar {
 	/** Optical or infrared tracking range in metres; 0 when there is none. */
 	optical: number;
 }
-export interface GroundRadarUnit extends Unit {
-	radar: GroundRadar;
+/** A ground radar with the vehicles it is fitted to. */
+export interface GroundRadarSet extends GroundRadar {
+	carriers: UnitRef[];
 }
 
 /** What a jet brings to a head-on pass. */

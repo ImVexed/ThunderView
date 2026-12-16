@@ -18,7 +18,7 @@ describe('head-on launch range', () => {
 		for (const candidate of guided) {
 			for (const zone of candidate.zones.filter(({ fighterMach }) => fighterMach === 0.9)) {
 				const speed = 0.9 * atmosphere(zone.altitude).sound;
-				expect(launchRange(candidate, zone.altitude, speed, speed), `${candidate.name} at ${zone.altitude} m`).toBeLessThanOrEqual(zone.head[1] * 1.001);
+				expect(launchRange(candidate, zone.altitude, speed, speed), `${candidate.name} at ${zone.altitude} m`).toBeLessThanOrEqual(zone.head * 1.001);
 			}
 		}
 	});
@@ -29,7 +29,7 @@ describe('a head-on pass', () => {
 
 	it('puts each side through its steps in order', () => {
 		for (const side of duel.sides) {
-			expect(side.happenings.map(({ moment }) => moment)).toEqual(['sees', 'locks', 'shoots', 'hits']);
+			expect(side.happenings.map(({ moment }) => moment)).toEqual(['sees', 'locks', 'shoots', 'active', 'hits']);
 			const times = side.happenings.map(({ time }) => time);
 			expect(times).toEqual(times.toSorted((a, b) => a - b));
 			expect(times.at(-1)).toBeLessThan(duel.length);
@@ -38,9 +38,16 @@ describe('a head-on pass', () => {
 	it('brings a missile to where the other jet is when it hits', () => {
 		const [me, other] = duel.sides;
 		const [launch, hit] = ['shoots', 'hits'].map((moment) => me.happenings.find((happening) => happening.moment === moment)!);
-		const missileAt = me.speed * launch.time + me.shot.at(-1)!;
+		const missileAt = me.speed * launch.time + me.shot.at(-1)!.x;
 		const jetAt = duel.start - other.speed * hit.time;
 		expect(Math.abs(missileAt - jetAt)).toBeLessThan(150);
+	});
+	it('switches the seeker on at the distance in the game files', () => {
+		const [me] = duel.sides;
+		const [launch, active] = ['shoots', 'active'].map((moment) => me.happenings.find((happening) => happening.moment === moment)!);
+		const sample = me.shot[Math.round((active.time - launch.time) * 10)];
+		expect(sample.toTarget).toBeLessThanOrEqual(20_000);
+		expect(sample.toTarget).toBeGreaterThan(19_700);
 	});
 	it('lets a stealthy jet get much closer before it is seen', () => {
 		const stealthy = playDuel([contender('f_35a', 'aim-120c-5'), contender('su_27sm', 'r-77')], 6000);

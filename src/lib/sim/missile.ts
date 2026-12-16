@@ -9,7 +9,7 @@
 import type { Curve, FlightModel } from '../model/types.ts';
 import { atmosphere } from './atmosphere.ts';
 
-const G = 9.80665;
+export const G = 9.80665;
 const DEG = Math.PI / 180;
 
 /** Values that are fitted or assumed. Everything else comes from the datamine. */
@@ -34,6 +34,11 @@ const FITTED = {
 	maxAngleOfAttack: 25 * DEG,
 	/** Passing this close counts as a hit, in metres. */
 	hitRadius: 30,
+	/**
+	 * A missile that stops closing within this distance has flown past, in
+	 * metres. Farther out it may only be slow to get going after a jet that runs.
+	 */
+	passingDistance: 1000,
 	/** A spent missile slower than this has fallen out of the sky. */
 	stallSpeed: 50,
 	/** A ground-launched missile holds its launch direction up to this speed. */
@@ -146,6 +151,7 @@ export function fly(m: FlightModel, shot: Shot, options: FlightOptions = {}): Fl
 	const burnout = burnTime(m);
 	let onRail = surface;
 	let lofting = m.loft !== null && !level;
+	let wasClosing = false;
 	let outcome: Outcome = 'timeout';
 	let topSpeed = v;
 	let peakAltitude = y;
@@ -227,17 +233,23 @@ export function fly(m: FlightModel, shot: Shot, options: FlightOptions = {}): Fl
 		const dPitch = turn ?? (across - hold) / Math.max(v, 1);
 
 		if (!level) {
-			const closingSquared = rvx * rvx + rvy * rvy;
-			const closest = closingSquared > 1e-9 ? -(rx * rvx + ry * rvy) / closingSquared : -1;
-			if (closest >= 0 && closest <= step) {
-				outcome = Math.hypot(rx + rvx * closest, ry + rvy * closest) <= FITTED.hitRadius ? 'hit' : 'miss';
-				x += vx * closest;
-				y += vy * closest;
-				tx += targetVx * closest;
-				travelled += v * closest;
-				t += closest;
+			const opening = rx * rvx + ry * rvy;
+			if (opening < 0) {
+				const closest = -opening / (rvx * rvx + rvy * rvy);
+				if (closest <= step && Math.hypot(rx + rvx * closest, ry + rvy * closest) <= FITTED.hitRadius) {
+					outcome = 'hit';
+					x += vx * closest;
+					y += vy * closest;
+					tx += targetVx * closest;
+					travelled += v * closest;
+					t += closest;
+					break;
+				}
+			} else if (wasClosing && range < FITTED.passingDistance) {
+				outcome = 'miss';
 				break;
 			}
+			wasClosing = opening < 0;
 		}
 
 		v = Math.max(1, Math.min(cap, v + dv * step));

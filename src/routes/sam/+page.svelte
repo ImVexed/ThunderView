@@ -1,249 +1,151 @@
 <script lang="ts">
-	import { km, SEEKER_LABEL } from '#lib/model/labels.ts';
-	import type { Sam } from '#lib/model/types.ts';
-	import { timeToReach } from '#lib/sim/reach.ts';
-	import Rings from '#lib/sam/Rings.svelte';
-	import { envelopePath } from '#lib/sam/rings.ts';
-	import Shot from '#lib/sam/Shot.svelte';
-	import SkyPlot from '#lib/sky/SkyPlot.svelte';
+	import { formatBr } from '#lib/model/br.ts';
+	import { km } from '#lib/model/labels.ts';
+	import Glyph from '#lib/charts/Glyph.svelte';
+	import SpeedChart from '#lib/charts/SpeedChart.svelte';
+	import Carriers from '#lib/compare/Carriers.svelte';
+	import CompareTable, { type Column } from '#lib/compare/CompareTable.svelte';
+	import { fielded, matches } from '#lib/compare/filter.ts';
+	import PickBar from '#lib/compare/PickBar.svelte';
+	import { pickedRows } from '#lib/compare/picks.ts';
+	import { revolve, type Point } from '#lib/scene/solids.ts';
+	import Stage from '#lib/scene/Stage.svelte';
+	import { CEILING, JET_MACH, outline, reachAt, shoot, type Heading } from '#lib/sim/reach.ts';
+	import { atmosphere } from '#lib/sim/atmosphere.ts';
 	import { jet } from '#lib/state/jet.svelte.ts';
 	import { query } from '#lib/state/query.svelte.ts';
-	import BrRange, { rankOf, TOP_RANK, within } from '#lib/ui/BrRange.svelte';
+	import BrRange, { TOP_RANK } from '#lib/ui/BrRange.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
-	import DataTable, { type Column } from '#lib/ui/DataTable.svelte';
-	import Picture from '#lib/ui/Picture.svelte';
-	import Slider from '#lib/ui/Slider.svelte';
-	import UnitName from '#lib/ui/UnitName.svelte';
+	import NationFilter from '#lib/ui/NationFilter.svelte';
 
 	let { data } = $props();
+	type Row = (typeof data.sams)[number];
 
-	const LOWEST = rankOf(9);
-	const view = query({ missile: '', from: LOWEST, to: TOP_RANK, sites: 'players', range: 20 });
-	const SCALES = [10, 20, 40, 80, 120].map((value) => ({ value, label: `${value} km` }));
+	const view = query({ search: '', hide: [] as string[], from: 0, to: TOP_RANK, picks: ['9m331', 'vt1', '95ya6'], only: 'no', heading: 'in' });
+	const heading = $derived<Heading>(view.heading === 'in' ? -1 : view.heading === 'out' ? 1 : 0);
+	let hovered = $state<string>();
 
-	const shown = $derived(
-		data.sams.filter((sam) =>
-			sam.playable ? sam.carriers.some(({ br }) => within(br, view.from, view.to)) : view.sites === 'all'
-		)
+	const listed = $derived(
+		data.sams.flatMap((sam) => {
+			const carriers = fielded(sam.carriers, view.hide, view.from, view.to);
+			if (!carriers.length || !matches(view.search, sam.name, sam.guidance, ...carriers.map(({ name }) => name))) return [];
+			return view.only === 'yes' && !view.picks.includes(sam.id) ? [] : [{ ...sam, carriers }];
+		})
 	);
-	let hovered = $state<Sam>();
-	const range = $derived(view.range * 1000);
-	const ceiling = $derived(Math.min(16000, Math.max(5000, range * 0.45)));
+	const shots = $derived(new Map(data.sams.map((sam) => [sam.id, shoot(sam.flight, sam.maxRange, jet, heading)])));
+	const time = (sam: Row) => {
+		const shot = shots.get(sam.id)!;
+		return shot.hits ? shot.time : null;
+	};
+	const inKm = (points: [number, number][]) => points.map(([x, y]): Point => [x / 1000, y / 1000]);
+	const spot = $derived<Point>([jet.distance / 1000, jet.altitude / 1000]);
+	const envelopeFor = (sam: Row) => (heading === 1 ? sam.running : sam.incoming);
 
-	/** Every missile against the jet: soonest first, then those out of reach by how far they fall short. */
-	const threats = $derived(
-		shown
-			.map((sam) => ({ sam, time: timeToReach(sam.reach, jet.distance, jet.altitude) }))
-			.sort((a, b) => (a.time ?? 1e6 - a.sam.maxRange) - (b.time ?? 1e6 - b.sam.maxRange))
+	const picked = $derived(pickedRows(data.sams, view.picks));
+	/** A hovered row is shown beside the picked ones without taking a colour. */
+	const shown = $derived([...picked, ...data.sams.filter(({ id }) => id === hovered && !view.picks.includes(id)).map((row) => ({ row, colour: 'var(--ink-2)' }))]);
+	const extent = $derived(Math.max((jet.distance / 1000) * 1.15, ...picked.map(({ row }) => row.maxRange / 1000), 5) * 1.06);
+	const height = $derived(Math.min(CEILING / 1000, Math.max(extent * 0.9, (jet.altitude / 1000) * 1.1)));
+	const solids = $derived(
+		shown.toSorted((a, b) => b.row.maxRange - a.row.maxRange).flatMap(({ row, colour }) => [
+			revolve(inKm(outline(row.incoming, height * 1000)), { colour, face: 0.1, skin: 0.07 }),
+			revolve(inKm(outline(row.running, height * 1000)), { colour, face: 0.3, skin: 0, dashed: true })
+		])
 	);
-	const reaching = $derived(threats.filter(({ time }) => time !== null));
-	const picked = $derived(shown.find(({ id }) => id === view.missile) ?? reaching[0]?.sam ?? threats[0]?.sam);
-	const pickedTime = $derived(picked ? timeToReach(picked.reach, jet.distance, jet.altitude) : null);
-	const slowest = $derived(Math.max(10, ...reaching.map(({ time }) => time ?? 0)));
-
-	const columns: Column<Sam>[] = $derived([
-		{ key: 'name', label: 'Missile', value: (sam) => sam.name, cell: nameCell },
-		{ key: 'carriers', label: 'Fired by', value: (sam) => sam.carriers[0]?.br ?? 0, cell: carriersCell },
-		{ key: 'seeker', label: 'Guidance', value: (sam) => SEEKER_LABEL[sam.seeker] },
-		{ key: 'range', label: 'Range', value: (sam) => sam.maxRange, text: (sam) => `${km(sam.maxRange)} km`, hint: 'Guidance or range limit in the game files' },
-		{ key: 'overload', label: 'Pull', value: (sam) => sam.overload, text: (sam) => `${sam.overload} G` },
-		{ key: 'tnt', label: 'Warhead', value: (sam) => sam.tnt, text: (sam) => `${sam.tnt.toFixed(1)} kg`, hint: 'Explosive in kilograms of TNT' },
-		{ key: 'fuse', label: 'Fuse', value: (sam) => sam.fuse, text: (sam) => (sam.fuse ? `${sam.fuse} m` : 'contact'), hint: 'Proximity fuse radius' },
-		{ key: 'mass', label: 'Weight', value: (sam) => sam.mass, text: (sam) => `${Math.round(sam.mass)} kg` }
+	const STEP = 0.1;
+	const flights = $derived(picked.map(({ row, colour }) => ({ row, colour, shot: shoot(row.flight, row.maxRange, jet, heading, { step: 0.02, sampleEvery: STEP }) })));
+	const length = $derived(Math.max(1, ...flights.filter(({ shot }) => shot.hits).map(({ shot }) => shot.time)));
+	const pace = $derived(Math.max(1, length / 8));
+	const trails = $derived([
+		// The jet flies on while the missiles climb towards it.
+		...(heading ? [{ colour: 'var(--ink-2)', hit: false, step: length, path: [spot, [spot[0] + (heading * JET_MACH * atmosphere(jet.altitude).sound * length) / 1000, spot[1]]] as Point[] }] : []),
+		...flights.map(({ colour, shot }) => ({ colour, hit: shot.hits, step: STEP, path: shot.samples.map(({ x, y }): Point => [x / 1000, y / 1000]) }))
 	]);
+
+	function move(across: number, up: number) {
+		jet.distance = Math.min(130_000, Math.max(300, Math.abs(across) * 1000));
+		jet.altitude = Math.min(CEILING, Math.max(30, up * 1000));
+	}
+
+	const columns: Column<Row>[] = [
+		{ key: 'name', label: 'Missile', value: (sam) => sam.name },
+		{ key: 'carriers', label: 'Fired by', value: (sam) => sam.carriers[0].name, cell: carriersCell },
+		{ key: 'br', label: 'BR', value: (sam) => Math.min(...sam.carriers.map(({ br }) => br)), text: (sam) => formatBr(Math.min(...sam.carriers.map(({ br }) => br))), hint: 'Lowest battle rating that fields it' },
+		{ key: 'guidance', label: 'Guidance', value: (sam) => sam.guidance, hint: 'IR: heat seeker. ARH: own radar. SACLOS: steered by the launcher. Beam: rides a laser or radar beam. IOG: inertial. DL: datalink.' },
+		{ key: 'glyph', label: 'Your jet', value: (sam) => time(sam), cell: glyphCell, hint: 'What the missile reaches around your jet. The dot is filled when it can be hit.' },
+		{ key: 'time', label: 'Hits in', unit: 's', value: time, text: (sam) => time(sam)!.toFixed(1), better: 'low', hint: 'Seconds from launch until it hits your jet' },
+		{ key: 'range', label: 'Range', unit: 'km', value: (sam) => sam.maxRange, text: (sam) => km(sam.maxRange), better: 'high', hint: 'Range limit in the game files' },
+		{ key: 'running', label: 'Chasing', unit: 'km', value: (sam) => Math.round(reachAt(sam.running, jet.altitude)) || null, text: (sam) => km(reachAt(sam.running, jet.altitude)), better: 'high', hint: 'How close a jet at this altitude flying away at Mach 0.9 has to be at launch. Simulated.' },
+		{ key: 'speed', label: 'Top speed', unit: 'm/s', value: (sam) => sam.topSpeed, better: 'high', hint: 'Simulated on a shot at seven tenths of its range' },
+		{ key: 'overload', label: 'Pull', unit: 'G', value: (sam) => sam.overload, better: 'high' },
+		{ key: 'tvc', label: 'TVC', value: (sam) => (sam.thrustVectoring ? 'yes' : null), hint: 'Steers with its motor as well as its fins' },
+		{ key: 'burn', label: 'Motor', unit: 's', value: (sam) => sam.burn, text: (sam) => sam.burn.toFixed(1), better: 'high', hint: 'Seconds of thrust' },
+		{ key: 'tnt', label: 'Warhead', unit: 'kg TNT', value: (sam) => sam.tnt, text: (sam) => sam.tnt.toFixed(1), better: 'high' },
+		{ key: 'fuse', label: 'Fuse', unit: 'm', value: (sam) => sam.fuse || null, text: (sam) => `${+sam.fuse.toFixed(1)}`, better: 'high', hint: 'Passing this close sets it off. A dash means it has to touch.' },
+		{ key: 'active', label: 'Seeker on', unit: 'km', value: (sam) => sam.view?.radar?.activates || null, text: (sam) => km(sam.view!.radar!.activates), better: 'high', hint: 'Distance to the jet at which its own radar switches on' },
+		{ key: 'mass', label: 'Mass', unit: 'kg', value: (sam) => sam.mass, text: (sam) => sam.mass.toFixed(0) }
+	];
 </script>
 
 <svelte:head>
-	<title>SAM: ThunderView</title>
-	<meta name="description" content="Drag your jet around the sky and see which surface-to-air missiles can reach it, and how many seconds you have." />
+	<title>SAMs | ThunderView</title>
+	<meta name="description" content="War Thunder surface-to-air missiles compared: reach, time to hit, pull, warhead, motor and fuse." />
 </svelte:head>
 
-{#snippet nameCell(sam: Sam)}<strong>{sam.name}</strong>{/snippet}
-{#snippet carriersCell(sam: Sam)}
-	<ul class="carriers">
-		{#each sam.carriers as unit (unit.id)}<li><UnitName {unit} /></li>{:else}<li>Computer-controlled sites only</li>{/each}
-	</ul>
-{/snippet}
+{#snippet carriersCell(sam: Row)}<Carriers units={sam.carriers} />{/snippet}
+{#snippet glyphCell(sam: Row)}<Glyph shapes={[inKm(outline(envelopeFor(sam), CEILING))]} jet={spot} inside={time(sam) !== null} />{/snippet}
 
-<div class="intro">
-	<h1 aria-live="polite">
-		{#if !picked}No missile matches these filters
-		{:else if reaching.length}{reaching.length} of {shown.length} missiles can hit you here
-		{:else}Nothing can hit you here{/if}
-	</h1>
-	<p class="lead">
-		Drag the jet. Each ring is how far the missile gets in that many seconds after launch, flown with the figures in the game files. Where the rings stop, it is too slow to
-		catch a jet or past its limit.
-	</p>
+<div class="toolbar">
+	<h1>SAMs</h1>
+	<input class="field" type="search" placeholder="Find a missile or vehicle" aria-label="Find a missile or vehicle" bind:value={view.search} />
+	<NationFilter bind:hidden={view.hide} />
+	<BrRange bind:from={view.from} bind:to={view.to} />
+	<span class="count num">{listed.length} of {data.sams.length}</span>
 </div>
 
-<div class="filters">
-	<BrRange bind:from={view.from} bind:to={view.to} lowest={LOWEST} />
-	<Choice label="Sites" options={[{ value: 'players', label: 'Player vehicles' }, { value: 'all', label: 'With AI sites' }]} bind:value={view.sites} />
-	<Choice label="Distance shown" options={SCALES} bind:value={view.range} />
-</div>
-
-<div class="stage">
-	<figure>
-		<SkyPlot {range} {ceiling} label="Side view of the sky with your jet {km(jet.distance)} km from the launcher at {km(jet.altitude)} km">
-			{#snippet layer(scale)}
-				{#if picked}
-					<Rings sam={picked} {scale} />
-					{#if hovered && hovered !== picked}<path class="other" d={envelopePath(hovered.reach, (x, y) => [scale.x(x), scale.y(y)])} />{/if}
-					{#if pickedTime !== null}<Shot sam={picked} {scale} />{/if}
-					{#if picked.carriers[0]}<image href="/units/{picked.carriers[0].id}.webp" x="-18" y={scale.height - 62} width="128" height="64" />{/if}
-				{/if}
+<div class="split">
+	<CompareTable rows={listed} {columns} sort={{ key: 'range', descending: true }} caption="Surface-to-air missiles" bind:picks={view.picks} bind:hovered />
+	<div class="panel">
+		<PickBar {picked} bind:picks={view.picks} bind:only={view.only} />
+		<Stage
+			label="What the picked missiles reach, cut open down the middle"
+			cut="side"
+			{extent}
+			{height}
+			{solids}
+			{trails}
+			{length}
+			{pace}
+			jet={spot}
+			away={heading === 1}
+			caption="{km(jet.distance)} km, {Math.round(jet.altitude).toLocaleString('en')} m"
+			onmove={move}
+		>
+			{#snippet controls()}
+				<Choice label="Your jet" options={[{ value: 'in', label: 'Jet flying in' }, { value: 'hover', label: 'Hovering' }, { value: 'out', label: 'Flying away' }]} bind:value={view.heading} />
 			{/snippet}
-		</SkyPlot>
-		<figcaption>
-			<Slider label="Distance from launcher" bind:value={jet.distance} min={200} max={range} step={50} text="{km(jet.distance)} km" />
-			<Slider label="Altitude" bind:value={jet.altitude} min={50} max={ceiling} step={50} text="{jet.altitude.toLocaleString('en')} m" />
-		</figcaption>
-	</figure>
-
-	<aside>
-		{#if picked}
-			<div class="picked">
-				<Picture id={picked.carriers[0]?.id ?? ''} name={picked.carriers[0]?.name ?? ''} width={170} />
-				<div>
-					<h2>{picked.name}</h2>
-					<p class="time num">{pickedTime === null ? 'Out of reach' : `${pickedTime.toFixed(1)} s`}</p>
-					<p class="guidance">{SEEKER_LABEL[picked.seeker]}</p>
-				</div>
-			</div>
-		{/if}
-		<ol>
-			{#each threats as { sam, time } (sam.id)}
-				<li>
-					<button type="button" aria-pressed={sam === picked} class:safe={time === null} onclick={() => (view.missile = sam.id)} onpointerenter={() => (hovered = sam)} onpointerleave={() => (hovered = undefined)}>
-						<span class="name">{sam.name}</span>
-						<span class="from">{sam.carriers[0]?.name ?? 'AI site'}</span>
-						<span class="bar">{#if time !== null}<i style:width="{Math.max(1.5, (time / slowest) * 100)}%"></i>{/if}</span>
-						<span class="num seconds">{time === null ? 'safe' : `${time.toFixed(1)} s`}</span>
-					</button>
-				</li>
-			{/each}
-		</ol>
-	</aside>
+		</Stage>
+		<p class="key"><i></i>hits a jet flying in <i class="inner"></i>hits a jet flying away</p>
+		<SpeedChart lines={flights.map(({ row, colour, shot }) => ({ name: row.name, colour, samples: shot.samples, hit: shot.hits }))} title="Speed on the way to your jet, m/s" />
+	</div>
 </div>
-
-<h2 class="table-title">All missiles</h2>
-<DataTable rows={shown} {columns} sort={{ key: 'range', descending: true }} caption="Surface-to-air missiles" selected={picked?.id} onselect={(sam) => (view.missile = sam.id)} />
 
 <style>
-	.intro {
-		display: grid;
+	.key {
+		display: flex;
+		align-items: center;
 		gap: 6px;
-	}
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px 20px;
-		padding: 18px 0 14px;
-	}
-	.stage {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 400px;
-		gap: 24px;
-		align-items: start;
-	}
-	figcaption {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px 32px;
-		padding: 10px 8px 0 46px;
-	}
-	.other {
-		fill: none;
-		stroke: var(--ink);
-		stroke-width: 1.5;
-		stroke-dasharray: 3 5;
-	}
-	.picked {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-		min-height: 96px;
-		padding-bottom: 12px;
-	}
-	.time {
-		font-size: 2.1rem;
-		font-weight: 660;
-		font-stretch: 105%;
-		line-height: 1.1;
-		letter-spacing: -0.02em;
-	}
-	.guidance {
-		color: var(--ink-2);
-		font-size: 14px;
-	}
-	ol {
-		max-height: min(640px, 66vh);
-		overflow-y: auto;
-		border-top: 1px solid var(--line-strong);
-	}
-	li button {
-		display: grid;
-		grid-template-columns: 112px minmax(0, 1fr) 84px 50px;
-		gap: 10px;
-		align-items: center;
-		width: 100%;
-		padding: 5px 8px;
-		border: 0;
-		border-bottom: 1px solid var(--line);
-		background: none;
-		text-align: left;
-		font-size: 14px;
-		font-stretch: 86%;
-	}
-	li button:hover {
-		background: var(--panel);
-	}
-	li button[aria-pressed='true'] {
-		background: var(--raised);
-		box-shadow: inset 3px 0 var(--ink);
-	}
-	.name {
-		font-weight: 600;
-	}
-	.from {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 		color: var(--ink-2);
 	}
-	.bar {
-		height: 8px;
+	i {
+		width: 22px;
+		height: 12px;
+		border: 2px solid var(--ink-2);
+		background: rgb(var(--heat) / 0.08);
 	}
-	.bar i {
-		display: block;
-		height: 100%;
-		border-radius: 0 4px 4px 0;
-		background: var(--threat);
-	}
-	.seconds {
-		text-align: right;
-	}
-	.safe,
-	.safe .from,
-	.safe .name {
-		color: var(--ink-3);
-		font-weight: 400;
-	}
-	.table-title {
-		margin: 44px 0 8px;
-	}
-	.carriers {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 14px;
-	}
-	@media (max-width: 1080px) {
-		.stage {
-			grid-template-columns: minmax(0, 1fr);
-		}
-		figcaption {
-			padding-left: 0;
-		}
+	.inner {
+		margin-left: 12px;
+		border-style: dashed;
+		background: rgb(var(--heat) / 0.3);
 	}
 </style>

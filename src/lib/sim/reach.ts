@@ -1,29 +1,37 @@
-import type { FlightModel, Reach } from '../model/types.ts';
-import { fly } from './missile.ts';
+import type { Envelope, FlightModel } from '../model/types.ts';
+import { atmosphere } from './atmosphere.ts';
+import { fly, type Flight, type FlightOptions } from './missile.ts';
 
-/** Slower than this, a missile cannot run down a jet, so the point counts as out of reach. */
-export const USEFUL_SPEED = 300;
-/** Altitude up to which reach is worked out, in metres. */
-export const CEILING = 18000;
-/** Lowest a target flies, in metres. */
-const FLOOR = 30;
-const RAYS = 26;
-const STEPS = 20;
+/** Speed of the jet that envelopes are worked out against, as in the game's own launch tables. */
+export const JET_MACH = 0.9;
+/** Altitude up to which envelopes are drawn, in metres. Few jets fly higher. */
+export const CEILING = 15_000;
+/** Envelopes are worked out somewhat past the ceiling, so that cutting them there leaves a clean edge. */
+const TOP = 20_000;
+const RAYS = 37;
+const SCAN = 60;
 
 /** Elevation of each ray in radians. They crowd towards the horizon, where long-range missiles do their work. */
-export const ELEVATIONS = Array.from({ length: RAYS }, (_, i) => (Math.PI / 2) * (i / (RAYS - 1)) ** 2);
+export const ELEVATIONS = Array.from({ length: RAYS }, (_, i) => (Math.PI / 2) * (i / (RAYS - 1)) ** 1.7);
 
 /** Point on a ray, as ground distance and altitude. */
 export const pointOn = (ray: number, slant: number): [number, number] => [slant * Math.cos(ELEVATIONS[ray]), slant * Math.sin(ELEVATIONS[ray])];
 
-function timeTo(model: FlightModel, ray: number, slant: number): number | null {
-	const [x, y] = pointOn(ray, slant);
-	const flight = fly(
-		model,
-		{ carrierAltitude: 0, carrierSpeed: 0, targetAltitude: Math.max(y, FLOOR), targetSpeed: 0, targetDistance: Math.max(x, 1) },
-		{ step: 0.04, sampleEvery: 0 }
-	);
-	return flight.outcome === 'hit' && (flight.endSpeed >= USEFUL_SPEED || flight.time < 3) ? flight.time : null;
+/** Which way the jet flies: away from the launcher, towards it, or not at all. */
+export type Heading = 1 | -1 | 0;
+
+export interface GroundShot extends Flight {
+	/** Hits, with the launcher and the point of impact both inside the missile's range limit. */
+	hits: boolean;
+}
+
+/** Fires a ground-launched missile at a jet in level flight. */
+export function shoot(model: FlightModel, maxRange: number, jet: { distance: number; altitude: number }, heading: Heading, options: FlightOptions = {}): GroundShot {
+	const altitude = Math.max(jet.altitude, 30);
+	const speed = heading * JET_MACH * atmosphere(altitude).sound;
+	const flight = fly(model, { carrierAltitude: 0, carrierSpeed: 0, targetAltitude: altitude, targetSpeed: speed, targetDistance: Math.max(jet.distance, 1) }, { step: 0.04, sampleEvery: 0, ...options });
+	const impact = Math.hypot(jet.distance + speed * flight.time, altitude);
+	return { ...flight, hits: flight.outcome === 'hit' && impact <= maxRange && Math.hypot(jet.distance, altitude) <= maxRange * 1.0001 };
 }
 
 /** Moves `good` towards `bad` until they are within ten metres. */
@@ -33,68 +41,67 @@ function edge(hits: (slant: number) => boolean, good: number, bad: number): numb
 		if (hits(middle)) good = middle;
 		else bad = middle;
 	}
-	return good;
+	return Math.round(good);
 }
 
-/** Flies the missile along rays from the launcher and notes where it arrives and when. */
-export function reachOf(model: FlightModel, maxRange: number): Reach {
-	const reach: Reach = { near: [], far: [], times: [] };
-	for (let ray = 0; ray < RAYS; ray++) {
-		const limit = Math.min(maxRange, CEILING / Math.sin(ELEVATIONS[ray]) || Infinity);
-		const hits = (slant: number) => timeTo(model, ray, slant) !== null;
-		const scan = Array.from({ length: 40 }, (_, i) => (limit * (i + 1)) / 40);
-		const last = scan.findLastIndex(hits);
-		if (last < 0) {
-			reach.near.push(0);
-			reach.far.push(0);
-			reach.times.push([]);
-			continue;
+/** The longest unbroken run of hits, so that a lucky shot beyond the edge does not stretch the envelope. */
+function longestRun(hits: boolean[]): [first: number, last: number] | null {
+	let best: [number, number] | null = null;
+	let start = -1;
+	hits.concat(false).forEach((hit, i) => {
+		if (hit && start < 0) start = i;
+		if (!hit && start >= 0) {
+			if (!best || i - 1 - start > best[1] - best[0]) best = [start, i - 1];
+			start = -1;
 		}
-		const first = scan.findIndex(hits);
-		const far = last === scan.length - 1 ? limit : edge(hits, scan[last], scan[last + 1]);
-		const near = edge(hits, scan[first], first === 0 ? 0 : scan[first - 1]);
-		let previous = 0;
-		const times = Array.from({ length: STEPS + 1 }, (_, i) => {
-			// A rare gap between hits takes the time before it.
-			previous = Math.max(previous, timeTo(model, ray, near + ((far - near) * i) / STEPS) ?? previous);
-			return Math.round(previous * 100) / 100;
-		});
-		reach.near.push(Math.round(near));
-		reach.far.push(Math.round(far));
-		reach.times.push(times);
+	});
+	return best;
+}
+
+/** Flies the missile along rays from the launcher and notes where the jet has to be for it to hit. */
+export function envelopeOf(model: FlightModel, maxRange: number, heading: 1 | -1): Envelope {
+	const envelope: Envelope = { near: [], far: [] };
+	for (let ray = 0; ray < RAYS; ray++) {
+		const limit = Math.min(maxRange, TOP / Math.sin(ELEVATIONS[ray]) || Infinity);
+		const hits = (slant: number) => {
+			const [distance, altitude] = pointOn(ray, slant);
+			return shoot(model, maxRange, { distance, altitude }, heading).hits;
+		};
+		const scan = Array.from({ length: SCAN }, (_, i) => (limit * (i + 1)) / SCAN);
+		const run = longestRun(scan.map(hits));
+		envelope.near.push(run ? edge(hits, scan[run[0]], run[0] === 0 ? 0 : scan[run[0] - 1]) : 0);
+		envelope.far.push(run ? (run[1] === SCAN - 1 ? Math.round(limit) : edge(hits, scan[run[1]], scan[run[1] + 1])) : 0);
 	}
-	return reach;
+	return envelope;
 }
 
-function timeOnRay(reach: Reach, ray: number, share: number): number {
-	const at = Math.min(1, Math.max(0, share)) * STEPS;
-	const step = Math.min(STEPS - 1, Math.floor(at));
-	const times = reach.times[ray];
-	return times[step] + (times[step + 1] - times[step]) * (at - step);
+/** Outer edge of an envelope from the ground up, as ground distance and altitude, cut at the ceiling. */
+export function outline(envelope: Envelope, ceiling = CEILING): [number, number][] {
+	const points: [number, number][] = [];
+	const live = envelope.far.map((_, ray) => ray).filter((ray) => envelope.far[ray] > 0);
+	for (let ray = 0; ray < RAYS; ray++) {
+		// A ray without a hit between two that have some is a gap in the body, not a dent in its edge.
+		if (envelope.far[ray] === 0 && ray > live[0] && ray < live.at(-1)!) continue;
+		const point = pointOn(ray, envelope.far[ray]);
+		if (point[1] > ceiling) {
+			const last = points.at(-1) ?? [0, 0];
+			const share = (ceiling - last[1]) / (point[1] - last[1]);
+			points.push([last[0] + (point[0] - last[0]) * share, ceiling], [0, ceiling]);
+			return points;
+		}
+		points.push(point);
+	}
+	return points;
 }
 
-/** Seconds from launch to impact at a point, or null when the missile cannot get there. */
-export function timeToReach(reach: Reach, x: number, y: number): number | null {
-	const slant = Math.hypot(x, y);
-	const elevation = Math.atan2(y, x);
-	const ray = Math.min(RAYS - 2, ELEVATIONS.findLastIndex((angle) => angle <= elevation));
-	const blend = (elevation - ELEVATIONS[ray]) / (ELEVATIONS[ray + 1] - ELEVATIONS[ray]);
-	const mix = (values: number[]) => values[ray] + (values[ray + 1] - values[ray]) * blend;
-	const near = mix(reach.near);
-	const far = mix(reach.far);
-	if (slant > far || slant < near || !reach.times[ray].length || !reach.times[ray + 1].length) return null;
-	const share = (slant - near) / (far - near);
-	return timeOnRay(reach, ray, share) + (timeOnRay(reach, ray + 1, share) - timeOnRay(reach, ray, share)) * blend;
+/** Ground distance to the outermost edge of an envelope at one altitude; 0 above its top. */
+export function reachAt(envelope: Envelope, altitude: number): number {
+	const points = outline(envelope, TOP);
+	let farthest = 0;
+	for (let i = 1; i < points.length; i++) {
+		const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]];
+		if (Math.min(y0, y1) > altitude || altitude > Math.max(y0, y1)) continue;
+		farthest = Math.max(farthest, y0 === y1 ? Math.max(x0, x1) : x0 + ((x1 - x0) * (altitude - y0)) / (y1 - y0));
+	}
+	return farthest;
 }
-
-/** Distance covered along a ray after so many seconds. */
-export function slantAfter(reach: Reach, ray: number, seconds: number): number {
-	const times = reach.times[ray];
-	if (!times.length || seconds <= times[0]) return Math.min(reach.near[ray], reach.near[ray] * (seconds / (times[0] || 1)));
-	const step = times.findIndex((time) => time > seconds);
-	if (step < 0) return reach.far[ray];
-	const share = (step - 1 + (seconds - times[step - 1]) / (times[step] - times[step - 1])) / STEPS;
-	return reach.near[ray] + (reach.far[ray] - reach.near[ray]) * share;
-}
-
-export const longestTime = (reach: Reach) => Math.max(...reach.times.map((times) => times.at(-1) ?? 0));

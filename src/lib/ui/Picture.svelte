@@ -12,6 +12,7 @@
 
 <style>
 	div {
+		max-width: 100%;
 		aspect-ratio: 2;
 		max-width: 100%;
 		flex: none;

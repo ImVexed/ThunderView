@@ -8,7 +8,7 @@ import { readFighters } from './fighters.ts';
 import { writeImages } from './images.ts';
 import { readAirMissiles, readSams } from './missiles.ts';
 import { readOptics } from './optics.ts';
-import { readAirRadars, readGroundRadar } from './radars.ts';
+import { readAirRadars, readGroundRadars } from './radars.ts';
 import { DATAMINE, ROOT, readVersion } from './source.ts';
 import { readUnits } from './units.ts';
 
@@ -24,7 +24,7 @@ const data: Dataset = {
 	ground: optics('ground'),
 	air: optics('air'),
 	sams: readSams(units),
-	groundRadars: units.flatMap((unit) => readGroundRadar(unit) ?? []),
+	groundRadars: readGroundRadars(units),
 	airRadars,
 	fighters: readFighters(units, missiles, byUnit),
 	missiles,
@@ -44,7 +44,7 @@ mkdirSync(output, { recursive: true });
 const { version: _version, ...tables } = data;
 for (const [name, rows] of Object.entries({ ...tables, meta })) writeFileSync(join(output, `${name}.json`), JSON.stringify(rows));
 
-const pictured = [data.ground, data.air, data.groundRadars, data.fighters, ...data.sams.map((sam) => sam.carriers)].flat().map((unit) => unit.id);
+const pictured = [data.ground, data.air, data.fighters, ...[...data.sams, ...data.groundRadars].map(({ carriers }) => carriers)].flat().map((unit) => unit.id);
 const missing = await writeImages(pictured);
 
 console.log(`Datamine ${data.version}`);

@@ -5,11 +5,13 @@
 	/** One missile's lane, marked at even intervals of time: wide gaps are fast, bunched marks are dying. */
 	let { lane, clock, longest, target, fastest, every }: { lane: Lane; clock: number; longest: number; every: number; target: { start: number; speed: number } | null; fastest: number } = $props();
 
-	const HEIGHT = 34;
+	const HEIGHT = 28;
 	const PAD = 14;
 	let width = $state(900);
 	const x = (metres: number) => PAD + (metres / longest) * (width - 2 * PAD);
 	const marks = $derived(lane.samples.filter((_, i) => i % SAMPLES_PER_SECOND === 0));
+	const activates = $derived(lane.missile.view?.radar?.activates ?? 0);
+	const seeker = $derived(activates && target ? lane.samples.find(({ toTarget }) => toTarget <= activates) : undefined);
 	const over = $derived(clock >= lane.time);
 	const head = $derived(lane.samples[Math.min(lane.samples.length - 1, Math.floor(clock * SAMPLES_PER_SECOND))]);
 	const jetAt = $derived(target ? target.start + target.speed * Math.min(clock, lane.hit ? lane.time : clock) : 0);
@@ -19,6 +21,7 @@
 	<svg {width} height={HEIGHT} aria-hidden="true">
 		<line class="road" x1={PAD} x2={width - PAD} y1={HEIGHT / 2} y2={HEIGHT / 2} />
 		<line class="flown" x1={PAD} x2={x(head.x)} y1={HEIGHT / 2} y2={HEIGHT / 2} />
+		{#if seeker}<path class="active" d="M{x(seeker.x)} {HEIGHT / 2 - 11}v22"><title>Seeker goes active</title></path>{/if}
 		{#each marks as mark, second (second)}
 			{#if second % every === 0}
 				<circle class:burning={mark.burning} class:ahead={mark.t > clock} style:--speed={0.25 + 0.75 * Math.min(1, mark.speed / fastest)} cx={x(mark.x)} cy={HEIGHT / 2} r={second % (5 * every) === 0 ? 5.5 : 3.8} />
@@ -56,6 +59,10 @@
 	}
 	.ahead {
 		opacity: 0.28;
+	}
+	.active {
+		stroke: var(--night);
+		stroke-width: 3;
 	}
 	.head {
 		fill: var(--ink);

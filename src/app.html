@@ -7,8 +7,7 @@
 		<meta name="darkreader-lock" />
 		<link rel="icon" href="/favicon.svg" />
 		<script>
-			document.documentElement.dataset.polarity =
-				localStorage.polarity ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'black-hot' : 'white-hot');
+			document.documentElement.dataset.theme = localStorage.theme ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
 		</script>
 		%sveltekit.head%
 	</head>

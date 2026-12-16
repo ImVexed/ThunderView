@@ -11,15 +11,15 @@
 <style>
 	div {
 		display: inline-flex;
-		height: 34px;
+		height: 28px;
 		border: 1px solid var(--line-strong);
-		border-radius: 6px;
+		border-radius: 4px;
 		overflow: hidden;
 		background: var(--panel);
 	}
 	button {
 		border: 0;
-		padding: 0 12px;
+		padding: 0 9px;
 		background: none;
 		color: var(--ink-2);
 		white-space: nowrap;

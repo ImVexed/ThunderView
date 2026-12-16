@@ -1,7 +1,9 @@
 import type { Missile } from '#lib/model/types.ts';
 import { atmosphere } from '#lib/sim/atmosphere.ts';
-import { fly, type Flight, type Sample } from '#lib/sim/missile.ts';
-import { USEFUL_SPEED } from '#lib/sim/reach.ts';
+import { fly, G, type Flight, type Sample } from '#lib/sim/missile.ts';
+
+/** Below this speed in m/s a spent missile catches nothing that flies. */
+const USEFUL_SPEED = 300;
 
 /** What the missiles are fired at: a jet running away, one coming on, or nothing. */
 export type Target = 'away' | 'towards' | 'none';
@@ -55,6 +57,12 @@ export function runLane(missile: Missile, setup: Setup): Lane {
 	const samples = hit || spent < 0 ? flight.samples : flight.samples.slice(0, spent + 1);
 	const last = samples[samples.length - 1];
 	return { missile, flight, samples, hit, time: last.t, end: last.x };
+}
+
+/** Radius in metres of the circle flown at a steady pull, and the seconds it takes to come about on it. */
+export function turnCircle(overload: number, speed: number): { radius: number; reversal: number } {
+	const radius = (speed * speed) / (overload * G);
+	return { radius, reversal: (Math.PI * radius) / speed };
 }
 
 /** Seconds between marks, the same in every lane so that gaps compare: as few as keep the longest flight readable. */

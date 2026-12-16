@@ -1,311 +1,255 @@
 <script lang="ts">
-	import { flip } from 'svelte/animate';
 	import { formatBr } from '#lib/model/br.ts';
-	import { km, SEEKER_LABEL, SEEKER_SHORT } from '#lib/model/labels.ts';
-	import { markEvery, rank, runLane, targetSpeed, type Lane, type Setup, type Target } from '#lib/race/race.ts';
+	import { km } from '#lib/model/labels.ts';
+	import { detectionRange } from '#lib/model/radar.ts';
+	import SeekerCard from '#lib/charts/SeekerCard.svelte';
+	import SpeedChart from '#lib/charts/SpeedChart.svelte';
+	import TurnChart from '#lib/charts/TurnChart.svelte';
+	import Carriers from '#lib/compare/Carriers.svelte';
+	import CompareTable, { type Column } from '#lib/compare/CompareTable.svelte';
+	import { fielded, matches } from '#lib/compare/filter.ts';
+	import PickBar from '#lib/compare/PickBar.svelte';
+	import { pickedRows } from '#lib/compare/picks.ts';
+	import { markEvery, runLane, targetSpeed, turnCircle, type Lane, type Setup, type Target } from '#lib/race/race.ts';
 	import Track from '#lib/race/Track.svelte';
-	import { burnTime } from '#lib/sim/missile.ts';
+	import { gridStep } from '#lib/scene/solids.ts';
+	import { atmosphere } from '#lib/sim/atmosphere.ts';
 	import { query } from '#lib/state/query.svelte.ts';
+	import BrRange, { TOP_RANK } from '#lib/ui/BrRange.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
-	import DataTable, { type Column } from '#lib/ui/DataTable.svelte';
-	import Picker from '#lib/ui/Picker.svelte';
-	import { everyFrame } from '#lib/ui/frames.ts';
+	import { everyFrame, prefersStill } from '#lib/ui/frames.ts';
+	import NationFilter from '#lib/ui/NationFilter.svelte';
 	import Slider from '#lib/ui/Slider.svelte';
 
 	let { data } = $props();
-	type Entry = (typeof data.missiles)[number];
+	type Row = (typeof data.missiles)[number];
 
-	const LINEUPS = {
-		heat: { label: 'Heat-seekers', distance: 4, ids: ['aim-9b', 'aim-9l', 'aim-9m', 'aim-9x-2', 'r-60m', 'r-73', 'r-74m2', 'matra-r550-magic-2', 'iris-t', 'python-4', 'pl-5eii', 'aam-3'] },
-		radar: { label: 'Radar missiles', distance: 12, ids: ['aim-7f', 'aim-7m', 'aim-54c', 'aim-120a', 'aim-120d', 'r-27er', 'r-77', 'r-77-1', 'matra-super-530d', 'mica-em', 'pl-12a', 'aam-4'] }
-	} as const;
-	type Lineup = keyof typeof LINEUPS;
-
-	const view = query({ missiles: [...LINEUPS.heat.ids] as string[], target: 'away' as string, distance: LINEUPS.heat.distance as number, altitude: 5000, mach: 0.9, targetMach: 0.9 });
-	const setup = $derived<Setup>({ altitude: view.altitude, mach: view.mach, target: view.target as Target, targetMach: view.targetMach, distance: view.distance * 1000 });
-
-	const entered = $derived(view.missiles.flatMap((id) => data.missiles.find((missile) => missile.id === id) ?? []));
-	const lanes = $derived(rank(entered.map((missile) => runLane(missile, setup))));
-	const hits = $derived(lanes.filter(({ hit }) => hit));
-	const target = $derived(setup.target === 'none' ? null : { start: setup.distance, speed: targetSpeed(setup) });
-	const longest = $derived(Math.max(1000, target?.start ?? 0, ...lanes.map(({ end }) => end)) * 1.02);
-	const fastest = $derived(Math.max(1, ...lanes.map(({ flight }) => flight.topSpeed)));
-	const every = $derived(markEvery(lanes));
-	const finish = $derived(Math.max(1, ...lanes.map(({ time }) => time)));
-	const lineup = $derived((Object.keys(LINEUPS) as Lineup[]).find((key) => LINEUPS[key].ids.join() === view.missiles.join()) ?? 'own');
-
-	const headline = $derived.by(() => {
-		if (!lanes.length) return 'Add a missile to race';
-		const [first] = lanes;
-		if (setup.target === 'none') return `${first.missile.name} stays deadly for ${km(first.end)} km`;
-		if (!first.hit) return 'Every one of them falls short';
-		return `${first.missile.name} gets there first, in ${first.time.toFixed(1)} s`;
+	const view = query({
+		search: '', hide: [] as string[], from: 0, to: TOP_RANK, kind: 'all', only: 'no',
+		picks: ['aim-120a', 'r-77', 'mica-em', 'r-27er'],
+		altitude: 5000, target: 'towards' as string, distance: 25, mach: 0.9
 	});
+	let hovered = $state<string>();
 
-	/** Short flights run in real time, and long ones are sped up to fit about fourteen seconds. */
-	const pace = $derived([1, 2, 3, 5, 10].find((speed) => finish / speed <= 14) ?? 20);
-	let clock = $state(Infinity);
-	let playing = $state(false);
+	const listed = $derived(
+		data.missiles.flatMap((missile) => {
+			const carriers = fielded(missile.carriers, view.hide, view.from, view.to);
+			const heat = missile.seeker === 'ir';
+			if (!carriers.length || (view.kind !== 'all' && heat !== (view.kind === 'heat')) || !matches(view.search, missile.name, missile.guidance, ...carriers.map(({ name }) => name))) return [];
+			return view.only === 'yes' && !view.picks.includes(missile.id) ? [] : [{ ...missile, carriers }];
+		})
+	);
+	const picked = $derived(pickedRows(data.missiles, view.picks));
+	const level = $derived(data.altitudes.indexOf(view.altitude));
+
+	// The race to the target.
+	const setup = $derived<Setup>({ altitude: view.altitude, mach: view.mach, target: view.target as Target, targetMach: 0.9, distance: view.distance * 1000 });
+	const lanes = $derived(picked.map(({ row, colour }) => ({ colour, lane: runLane({ ...row, zones: [] }, setup) })));
+	const runs = $derived(lanes.map(({ lane }) => lane));
+	const target = $derived(setup.target === 'none' ? null : { start: setup.distance, speed: targetSpeed(setup) });
+	const longest = $derived(Math.max(1000, target?.start ?? 0, ...runs.map(({ end }) => end)) * 1.02);
+	const fastest = $derived(Math.max(1, ...runs.map(({ flight }) => flight.topSpeed)));
+	const finish = $derived(Math.max(1, ...runs.map(({ time }) => time)));
+	const pace = $derived(Math.max(1, finish / 8));
+	let clock = $state(0);
 	$effect(() => {
-		if (!playing) return;
+		if (prefersStill()) {
+			clock = finish;
+			return;
+		}
 		return everyFrame((seconds) => {
-			clock += seconds * pace;
-			playing = clock < finish;
-			return playing;
+			clock = clock > finish + 1.5 * pace ? 0 : clock + seconds * pace;
 		});
 	});
-	function start() {
-		if (!playing) clock = 0;
-		playing = !playing;
-	}
-	const shown = $derived(Math.min(clock, finish));
-
-	function enter(key: Lineup) {
-		view.missiles = [...LINEUPS[key].ids];
-		view.distance = LINEUPS[key].distance;
-	}
-	function toggle(id: string) {
-		view.missiles = view.missiles.includes(id) ? view.missiles.filter((other) => other !== id) : [...view.missiles, id];
-	}
-	const result = (lane: Lane) => (setup.target === 'none' ? `${km(lane.end)} km` : lane.hit ? `${lane.time.toFixed(1)} s` : 'falls short');
-
+	const result = (lane: Lane) => (setup.target === 'none' ? `${km(lane.end)} km` : lane.hit ? `${lane.time.toFixed(1)} s` : 'misses');
 	const ticks = $derived.by(() => {
-		const gap = [500, 1000, 2000, 5000, 10000, 20000, 50000].find((step) => longest / step <= (screen < 760 ? 5 : 10)) ?? 100000;
-		return Array.from({ length: Math.floor(longest / gap) + 1 }, (_, i) => i * gap);
+		const step = gridStep(longest, 6);
+		return Array.from({ length: Math.floor(longest / step) + 1 }, (_, i) => i * step);
 	});
+	/** One speed for all, so that the circles compare the pull alone. */
+	const TURN_MACH = 2;
+	const turns = $derived(picked.map(({ row, colour }) => ({ name: row.name, colour, ...turnCircle(row.overload, TURN_MACH * atmosphere(view.altitude).sound) })));
+	const sight = (row: Row) => (row.view?.heat ? Math.max(row.view.heat.rear, row.view.heat.allAspect) : row.view?.radar ? detectionRange(row.view.radar, 5) : 0);
+	const farthest = $derived(Math.max(1, ...picked.map(({ row }) => sight(row))));
+	const widest = $derived(Math.max(1, ...picked.map(({ row }) => row.fuse)));
 
-	let screen = $state(1200);
-	let search = $state('');
-	const columns: Column<Entry>[] = $derived([
-		{ key: 'entered', label: 'Race', value: (missile) => Number(view.missiles.includes(missile.id)), cell: enteredCell },
-		{ key: 'name', label: 'Missile', value: (missile) => missile.name, cell: nameCell },
-		{ key: 'seeker', label: 'Guidance', value: (missile) => SEEKER_LABEL[missile.seeker] },
-		{ key: 'br', label: 'First carried at BR', value: (missile) => missile.lowest, text: (missile) => formatBr(missile.lowest) },
-		{ key: 'jets', label: 'Aircraft', value: (missile) => missile.jets },
-		{ key: 'overload', label: 'Pull', value: (missile) => missile.overload, text: (missile) => `${missile.overload} G` },
-		{ key: 'burn', label: 'Motor burns', value: (missile) => burnTime(missile.flight), text: (missile) => `${burnTime(missile.flight).toFixed(1)} s` },
-		{ key: 'tnt', label: 'Warhead', value: (missile) => missile.tnt, text: (missile) => `${missile.tnt.toFixed(1)} kg`, hint: 'Explosive in kilograms of TNT' },
-		{ key: 'fuse', label: 'Fuse', value: (missile) => missile.fuse, text: (missile) => (missile.fuse ? `${missile.fuse} m` : 'contact'), hint: 'Proximity fuse radius' },
-		{ key: 'mass', label: 'Weight', value: (missile) => missile.mass, text: (missile) => `${Math.round(missile.mass)} kg` }
+	const lowest = (row: Row) => Math.min(...row.carriers.map(({ br }) => br));
+	const about = (row: Row, metres: number) => `${row.simulated ? '~' : ''}${km(metres)}`;
+	const flares = (row: Row) => {
+		const heat = row.view?.heat;
+		if (!heat) return null;
+		return heat.imaging ? 'imaging' : [heat.gate ? `gate ${heat.gate}°` : '', heat.twoColour ? 'two-colour' : ''].filter(Boolean).join(', ') || null;
+	};
+	const columns: Column<Row>[] = $derived([
+		{ key: 'name', label: 'Missile', value: (row) => row.name },
+		{ key: 'carriers', label: 'Carried by', value: (row) => row.carriers.length, cell: carriersCell },
+		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating that carries it' },
+		{ key: 'guidance', label: 'Guidance', value: (row) => row.guidance, hint: 'IR: heat seeker. SARH: follows the launching jet’s radar. ARH: own radar. IOG: inertial. DL: datalink.' },
+		{ key: 'overload', label: 'Pull', unit: 'G', value: (row) => row.overload, better: 'high', hint: 'Limit in the game files' },
+		{ key: 'tvc', label: 'TVC', value: (row) => (row.thrustVectoring ? 'yes' : null), hint: 'Steers with its motor as well as its fins' },
+		{ key: 'delay', label: 'Steers after', unit: 's', value: (row) => row.steerDelay, text: (row) => row.steerDelay.toFixed(2), better: 'low', hint: 'Seconds of straight flight after launch' },
+		{ key: 'burn', label: 'Motor', unit: 's', value: (row) => row.burn, text: (row) => row.burn.toFixed(1), better: 'high', hint: 'Seconds of thrust' },
+		{ key: 'tnt', label: 'Warhead', unit: 'kg TNT', value: (row) => row.tnt, text: (row) => row.tnt.toFixed(1), better: 'high' },
+		{ key: 'fuse', label: 'Fuse', unit: 'm', value: (row) => row.fuse || null, text: (row) => `${+row.fuse.toFixed(1)}`, better: 'high', hint: 'Passing this close sets it off' },
+		{ key: 'head', label: 'Head-on', unit: 'km', value: (row) => row.ranges[level].head, text: (row) => about(row, row.ranges[level].head), better: 'high', hint: 'Farthest launch at a jet flying at you, both at Mach 0.9, at the altitude picked. From the launch tables in the game files; ~ marks a simulated figure.' },
+		{ key: 'tail', label: 'Chasing', unit: 'km', value: (row) => row.ranges[level].tail, text: (row) => about(row, row.ranges[level].tail), better: 'high', hint: 'Farthest launch at a jet flying away' },
+		{ key: 'lock', label: 'Seeker', unit: 'km', value: (row) => sight(row) || null, text: (row) => km(sight(row)), better: 'high', hint: 'How far the seeker sees: a jet’s exhaust from behind, or a 5 m² target on radar' },
+		{ key: 'aspect', label: 'All-aspect', unit: 'km', value: (row) => row.view?.heat?.allAspect || null, text: (row) => km(row.view!.heat!.allAspect), better: 'high', hint: 'Heat-seeker lock range from any side. A dash means it needs to see the exhaust.' },
+		{ key: 'active', label: 'Goes active', unit: 'km', value: (row) => row.view?.radar?.activates || null, text: (row) => km(row.view!.radar!.activates), better: 'high', hint: 'Distance to the target at which its own radar switches on' },
+		{ key: 'angle', label: 'Off-nose', unit: '°', value: (row) => row.view?.lockAngle ?? null, better: 'high', hint: 'How far off the nose it can lock before launch' },
+		{ key: 'flares', label: 'Against flares', value: flares, hint: 'Imaging seekers see a shape. A gate ignores heat outside a narrow cone. Two-colour seekers tell flares from engines.' },
+		{ key: 'gimbal', label: 'Gimbal', unit: '°', value: (row) => row.view?.gimbal ?? null, better: 'high', hint: 'How far the seeker turns in flight' },
+		{ key: 'rate', label: 'Track', unit: '°/s', value: (row) => row.view?.rate ?? null, better: 'high', hint: 'Fastest the seeker follows a target' },
+		{ key: 'mass', label: 'Mass', unit: 'kg', value: (row) => row.mass, text: (row) => row.mass.toFixed(0), better: 'low' }
 	]);
+	const LINEUPS = [
+		{ label: 'Dogfight', distance: 4, target: 'away', picks: ['aim-9l', 'r-73', 'aim-9x-2', 'python-4', 'iris-t'] },
+		{ label: 'Long range', distance: 25, target: 'towards', picks: ['aim-120a', 'r-77', 'mica-em', 'r-27er', 'aim-54a'] }
+	];
 </script>
 
 <svelte:head>
-	<title>Missiles: ThunderView</title>
-	<meta name="description" content="Race air-to-air missiles against each other, each in its own lane, marked at even intervals of time." />
+	<title>Air-to-air missiles | ThunderView</title>
+	<meta name="description" content="War Thunder air-to-air missiles compared: pull, range, motor, seeker, warhead and fuse." />
 </svelte:head>
 
-{#snippet enteredCell(missile: Entry)}
-	<input type="checkbox" checked={view.missiles.includes(missile.id)} aria-label="Race the {missile.name}" onclick={(event) => event.stopPropagation()} onchange={() => toggle(missile.id)} />
-{/snippet}
-{#snippet nameCell(missile: Entry)}<strong>{missile.name}</strong>{/snippet}
+{#snippet carriersCell(row: Row)}<Carriers units={row.carriers} show={1} />{/snippet}
 
-<svelte:window bind:innerWidth={screen} />
-
-<div class="intro">
-	<h1 aria-live="polite">{headline}</h1>
-	<p class="lead">
-		All launched at the same moment. Each lane has a mark every {every === 1 ? 'second' : `${every} seconds`}: wide gaps are fast, bunched marks are running out of speed. Orange is the motor burning.
-		{#if target && hits.length < lanes.length}{lanes.length - hits.length} of {lanes.length} never catch the jet.{/if}
-	</p>
+<div class="toolbar">
+	<h1>Air-to-air missiles</h1>
+	<input class="field" type="search" placeholder="Find a missile or jet" aria-label="Find a missile or jet" bind:value={view.search} />
+	<NationFilter bind:hidden={view.hide} />
+	<BrRange bind:from={view.from} bind:to={view.to} />
+	<Choice label="Seeker" options={[{ value: 'all', label: 'All' }, { value: 'heat', label: 'Heat' }, { value: 'radar', label: 'Radar' }]} bind:value={view.kind} />
+	<span>Altitude</span>
+	<Choice label="Altitude" options={data.altitudes.map((value) => ({ value, label: `${value / 1000} km` }))} bind:value={view.altitude} />
+	<span class="count num">{listed.length} of {data.missiles.length}</span>
 </div>
 
-<div class="filters">
-	<div class="lineups" role="group" aria-label="Line-up">
-		{#each Object.entries(LINEUPS) as [key, { label }] (key)}
-			<button type="button" class="button" aria-pressed={lineup === key} onclick={() => enter(key as Lineup)}>{label}</button>
-		{/each}
-	</div>
-	<Choice
-		label="Target"
-		options={[
-			{ value: 'away', label: 'Target runs' },
-			{ value: 'towards', label: 'Target comes at you' },
-			{ value: 'none', label: 'No target' }
-		]}
-		bind:value={view.target}
-	/>
-	<div class="sliders">
-		{#if target}
-			<Slider label="Target distance" bind:value={view.distance} min={1} max={60} step={0.5} text="{view.distance} km" />
-			<Slider label="Target speed" bind:value={view.targetMach} min={0.3} max={2} step={0.05} text="Mach {view.targetMach.toFixed(2)}" />
-		{/if}
-		<Slider label="Your speed" bind:value={view.mach} min={0.3} max={2} step={0.05} text="Mach {view.mach.toFixed(2)}" />
-		<Slider label="Altitude" bind:value={view.altitude} min={100} max={15000} step={100} text="{view.altitude.toLocaleString('en')} m" />
+<div class="split">
+	<CompareTable rows={listed} {columns} sort={{ key: 'overload', descending: true }} caption="Air-to-air missiles" bind:picks={view.picks} bind:hovered />
+	<div class="panel">
+		<div class="toolbar">
+			<PickBar {picked} bind:picks={view.picks} bind:only={view.only} />
+			{#each LINEUPS as lineup (lineup.label)}
+				<button type="button" class="button" onclick={() => { view.picks = [...lineup.picks]; view.distance = lineup.distance; view.target = lineup.target; }}>{lineup.label}</button>
+			{/each}
+		</div>
+		<section>
+			<div class="toolbar">
+				<h2>Race to the target</h2>
+				<Choice label="Target" options={[{ value: 'towards', label: 'Closing' }, { value: 'away', label: 'Running' }, { value: 'none', label: 'No target' }]} bind:value={view.target} />
+				{#if view.target !== 'none'}<div class="slider"><Slider label="Distance" bind:value={view.distance} min={1} max={80} text="{view.distance} km" /></div>{/if}
+				<div class="slider"><Slider label="Launch speed" bind:value={view.mach} min={0.4} max={2} step={0.1} text="Mach {view.mach.toFixed(1)}" /></div>
+			</div>
+			{#each lanes as { lane, colour } (lane.missile.id)}
+				<div class="lane">
+					<span class="name"><i style:background={colour}></i>{lane.missile.name}</span>
+					<Track {lane} {clock} {longest} {fastest} {target} every={markEvery(runs)} />
+					<b class="num">{result(lane)}</b>
+				</div>
+			{/each}
+			<div class="lane axis num"><span></span><span class="ticks">{#each ticks as tick (tick)}<small style:left="{(tick / longest) * 100}%">{tick / 1000}{tick ? '' : ' km'}</small>{/each}</span><span></span></div>
+			<p class="key"><i class="dot hot"></i>motor burning <i class="dot"></i>coasting, one mark every {markEvery(runs)} s <i class="bar"></i>own radar on</p>
+		</section>
+		<div class="pair">
+			<SpeedChart lines={lanes.map(({ lane, colour }) => ({ name: lane.missile.name, colour, samples: lane.samples, hit: lane.hit }))} />
+			<section>
+				<h2>Turn at the pull limit <small>all at Mach {TURN_MACH}: radius, seconds to turn around</small></h2>
+				<TurnChart {turns} />
+			</section>
+		</div>
+		<section>
+			<h2>Seeker, fuse and warhead <small>dashed: before launch. Filled: any side. Pale: from behind, or radar</small></h2>
+			<div class="cards">
+				{#each picked as { row, colour } (row.id)}<SeekerCard name={row.name} {colour} view={row.view} fuse={row.fuse} tnt={row.tnt} {farthest} {widest} />{/each}
+			</div>
+		</section>
 	</div>
 </div>
-
-<section class="race" aria-label="Race">
-	<div class="bar">
-		<button type="button" class="button play" onclick={start}>{playing ? 'Stop' : 'Launch'}</button>
-		<span class="clock num">{shown.toFixed(1)} s</span>
-		<input type="range" min="0" max={finish} step="0.05" value={shown} aria-label="Time" aria-valuetext="{shown.toFixed(1)} seconds" oninput={(event) => { playing = false; clock = event.currentTarget.valueAsNumber; }} />
-		<span class="pace">{pace > 1 ? `${pace}× speed` : 'real time'}</span>
-	</div>
-	<ol>
-		{#each lanes as lane (lane.missile.id)}
-			<li animate:flip={{ duration: 240 }}>
-				<span class="name"><strong>{lane.missile.name}</strong> <small>{SEEKER_SHORT[lane.missile.seeker]}</small></span>
-				<Track {lane} clock={shown} {longest} {target} {fastest} {every} />
-				<span class="result num" class:short={target && !lane.hit}>{result(lane)}</span>
-				<button type="button" class="remove" aria-label="Remove {lane.missile.name}" title="Remove" onclick={() => toggle(lane.missile.id)}>×</button>
-			</li>
-		{/each}
-	</ol>
-	<div class="scale" aria-hidden="true">
-		{#each ticks as distance (distance)}<span class="num" style:left="{(distance / longest) * 100}%">{km(distance, distance % 1000 ? 1 : 0)}{distance === 0 ? ' km' : ''}</span>{/each}
-	</div>
-	<div class="add">
-		<Picker label="Add a missile" onpick={toggle} items={data.missiles.filter(({ id }) => !view.missiles.includes(id)).map((missile) => ({ id: missile.id, label: missile.name, detail: SEEKER_SHORT[missile.seeker] }))}>
-			<span class="button add-button">Add a missile</span>
-		</Picker>
-	</div>
-</section>
-
-<div class="table-head">
-	<h2>All missiles</h2>
-	<input class="field" type="search" placeholder="Find a missile" aria-label="Find a missile" bind:value={search} />
-</div>
-<DataTable
-	rows={data.missiles.filter(({ name }) => name.toLowerCase().includes(search.toLowerCase().trim()))}
-	{columns}
-	sort={{ key: 'br', descending: true }}
-	caption="Air-to-air missiles"
-	onselect={(missile) => toggle(missile.id)}
-/>
 
 <style>
-	.intro {
+	.panel .toolbar {
+		margin: 0 0 4px;
+	}
+	.slider {
+		flex: 1;
+		max-width: 190px;
+	}
+	.lane {
 		display: grid;
-		gap: 6px;
-	}
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: end;
-		gap: 14px 24px;
-		padding: 18px 0 20px;
-	}
-	.lineups {
-		display: flex;
-		gap: 8px;
-	}
-	.sliders {
-		display: flex;
-		flex: 1 1 560px;
-		flex-wrap: wrap;
-		gap: 10px 24px;
-	}
-	.race {
-		--name: 190px;
-		--result: 96px;
-		padding: 16px 18px;
-		border-radius: 10px;
-		background: var(--panel);
-	}
-	.bar {
-		display: grid;
-		grid-template-columns: calc(var(--name) - 92px) 92px 1fr var(--result);
-		align-items: center;
-		padding-bottom: 12px;
-	}
-	.play {
-		width: 88px;
-		background: var(--ink);
-		border-color: var(--ink);
-		color: var(--ground);
-		font-weight: 640;
-	}
-	.play:hover {
-		background: var(--ink-2);
-	}
-	.clock {
-		padding-left: 14px;
-		font-size: 1.25rem;
-		font-weight: 640;
-	}
-	.pace {
-		text-align: right;
-		color: var(--ink-3);
-		font-size: 13px;
-	}
-	li {
-		display: grid;
-		grid-template-columns: var(--name) minmax(0, 1fr) var(--result) 26px;
+		grid-template-columns: 110px minmax(0, 1fr) 52px;
 		align-items: center;
 		border-top: 1px solid var(--line);
 	}
-	.name small {
-		color: var(--ink-3);
-	}
-	.result {
+	.lane b {
 		text-align: right;
-		font-size: 1.1rem;
-		font-weight: 640;
 	}
-	.result.short {
-		font-size: 14px;
-		font-weight: 400;
-		color: var(--ink-3);
+	.name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 600;
+		font-stretch: 88%;
 	}
-	.remove {
-		border: 0;
-		background: none;
-		color: var(--ink-3);
-		font-size: 18px;
-		line-height: 24px;
+	.name i {
+		display: inline-block;
+		width: 9px;
+		height: 9px;
+		margin-right: 5px;
 	}
-	.remove:hover {
-		color: var(--ink);
+	.axis {
+		height: 18px;
 	}
-	.scale {
+	.ticks {
 		position: relative;
-		height: 22px;
-		margin: 0 calc(var(--result) + 26px + 14px) 0 calc(var(--name) + 14px);
-		border-top: 1px solid var(--line-strong);
-		font-size: 12px;
-		color: var(--ink-3);
+		height: 16px;
+		margin: 0 14px;
 	}
-	.scale span {
+	.ticks small {
 		position: absolute;
-		top: 4px;
 		translate: -50%;
+		color: var(--ink-3);
+		font-size: 11px;
 		white-space: nowrap;
 	}
-	.add {
-		width: max-content;
-		margin-top: 6px;
-	}
-	.add-button {
-		display: inline-flex;
-		align-items: center;
-	}
-	.table-head {
+	.key {
 		display: flex;
 		align-items: center;
-		gap: 20px;
-		margin: 44px 0 8px;
+		gap: 5px;
+		color: var(--ink-2);
+		font-size: 12px;
 	}
-	input[type='checkbox'] {
-		width: 17px;
-		height: 17px;
-		margin: 0;
-		accent-color: var(--ink);
+	.dot {
+		width: 8px;
+		height: 8px;
+		margin-left: 10px;
+		border-radius: 50%;
+		background: rgb(var(--heat) / 0.7);
 	}
-	@media (max-width: 760px) {
-		.race {
-			--name: 92px;
-			--result: 58px;
-			padding: 12px 10px;
-			font-stretch: 84%;
-			font-size: 14px;
-		}
-		.bar {
-			grid-template-columns: 88px 78px 1fr;
-		}
-		.pace,
-		.name small {
-			display: none;
-		}
+	.hot {
+		margin-left: 0;
+		background: var(--threat);
+	}
+	.bar {
+		width: 3px;
+		height: 13px;
+		margin-left: 10px;
+		background: var(--night);
+	}
+	.pair {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+		gap: 10px;
+	}
+	h2 small {
+		color: var(--ink-3);
+		font-weight: 400;
+		font-size: 12px;
+	}
+	.cards {
+		display: flex;
+		gap: 6px;
+		overflow-x: auto;
 	}
 </style>

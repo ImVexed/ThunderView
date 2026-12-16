@@ -1,4 +1,4 @@
-import units from '#lib/generated/groundRadars.json';
-import type { GroundRadarUnit } from '#lib/model/types.ts';
+import radars from '#lib/generated/groundRadars.json';
+import type { GroundRadarSet } from '#lib/model/types.ts';
 
-export const load = () => ({ units: units as unknown as GroundRadarUnit[] });
+export const load = () => ({ radars: radars as unknown as GroundRadarSet[] });
