@@ -96,7 +96,7 @@
 	const pattern = (row: Row) => row.radar?.patterns[0];
 	const columns: Column<Row>[] = $derived([
 		{ key: 'vehicle', label: 'Vehicle', value: (row) => row.carriers[0].name, cell: carriersCell },
-		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating that fields it' },
+		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating of the vehicles that have it' },
 
 		{ key: 'name', group: 'Missile', label: 'Name', value: (row) => row.sam?.name ?? null },
 		{ key: 'guidance', group: 'Missile', label: 'Guidance', value: (row) => row.sam?.guidance ?? null, hint: 'IR: heat seeker. ARH: own radar. SACLOS: steered by the launcher. Beam: rides a laser or radar beam. IOG: inertial. DL: datalink.' },

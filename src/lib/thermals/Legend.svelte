@@ -2,7 +2,7 @@
 	import { TYPICAL } from '#lib/model/optics.ts';
 	import OpticChip from '#lib/ui/OpticChip.svelte';
 
-	/** Screenshots taken in the game of one tank through each generation of thermal sight. */
+	/** In-game screenshots of the same tank through each generation of thermal sight. */
 	const PHOTOS = [
 		{ file: 'gen1', title: 'Thermal gen 1', size: '500×300' },
 		{ file: 'gen2', title: 'Thermal gen 2', size: '800×600' },

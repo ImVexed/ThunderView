@@ -116,9 +116,9 @@
 	const lookDown = (row: Row) => bestRange(row.search.filter((beam) => beam.lookDown), view.size, closing);
 	const columns: Column<Row>[] = $derived([
 		{ key: 'jet', label: 'Aircraft', value: (row) => row.name, cell: carriersCell },
-		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating that fields it' },
+		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating of the aircraft that have this radar' },
 		{ key: 'radar', label: 'Radar', value: (row) => row.radar },
-		{ key: 'sight', label: 'Target in 3D', value: (row) => ORDER[row.look.sight], cell: sightCell, hint: 'Whether it sees the target at its place in the 3D view' },
+		{ key: 'sight', label: 'Target in 3D', value: (row) => ORDER[row.look.sight], cell: sightCell, hint: 'Whether this radar sees the target in the 3D view' },
 		{ key: 'in', label: 'Sees closing', unit: 'km', value: (row) => bestRange(row.search, view.size, true), text: (row) => km(bestRange(row.search, view.size, true)), better: 'high', hint: 'Range against a target flying towards it' },
 		{ key: 'out', label: 'Sees running', unit: 'km', value: (row) => bestRange(row.search, view.size, false) || null, text: (row) => km(bestRange(row.search, view.size, false)), better: 'high', hint: 'Range against a target flying away' },
 		{ key: 'lock', label: 'Locks', unit: 'km', value: (row) => locks(row) || null, text: (row) => km(locks(row)), better: 'high' },

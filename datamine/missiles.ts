@@ -151,7 +151,7 @@ interface Round {
 	modification: string | null;
 }
 
-/** The anti-air missiles a launcher file can fire. */
+/** The anti-air missiles listed in a launcher file. */
 function roundsOf(launcher: Block): Round[] {
 	return Object.entries(launcher).flatMap(([key, value]) => {
 		const standard = key === 'bullet' || key === 'rocket';

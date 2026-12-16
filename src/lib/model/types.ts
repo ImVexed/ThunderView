@@ -96,7 +96,7 @@ export interface SeekerView {
 	lockAngle: number;
 	/** How far the seeker turns once the missile flies. */
 	gimbal: number;
-	/** Fastest the seeker follows a target, in degrees per second. */
+	/** Highest rate at which the seeker can follow a target, in degrees per second. */
 	rate: number;
 	heat: {
 		/** Lock range on a jet seen from behind. */

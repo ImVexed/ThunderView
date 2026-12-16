@@ -26,7 +26,7 @@ describe('the standing of a value in its column', () => {
 		expect(standing([10, 30, null, 20], 'high')).toEqual([0, 1, null, 0.5]);
 		expect(standing([10, 30, null, 20], 'low')).toEqual([1, 0, null, 0.5]);
 	});
-	it('gives little to a value that most rows share', () => {
+	it('gives a low score to a value that most rows share', () => {
 		const marks = standing([360, 360, 360, 360, 90], 'high');
 		expect(marks[0]).toBe(0.25);
 		expect(standing([5, 5], 'high')).toEqual([0, 0]);

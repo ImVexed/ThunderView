@@ -4,7 +4,7 @@
 	import { standing } from './heat.ts';
 	import { colourOf, toggle } from './picks.ts';
 
-	/** Every row as a point between two columns of the table. */
+	/** A chart with one point per row and two columns of the table as its axes. */
 	let {
 		rows, columns, x = $bindable(), y = $bindable(), picks = $bindable(), hovered = $bindable(), shape
 	}: { rows: Row[]; columns: Column<Row>[]; x: string; y: string; picks: string[]; hovered?: string; shape: (row: Row) => 'circle' | 'square' | 'triangle' } = $props();

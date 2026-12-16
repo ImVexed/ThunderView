@@ -1,4 +1,4 @@
-/** Clones the parts of the War Thunder datamine the site reads, or updates them. */
+/** Clones or updates the parts of the War Thunder datamine that the site reads. */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { DATAMINE } from './source.ts';

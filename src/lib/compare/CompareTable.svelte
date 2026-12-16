@@ -9,7 +9,7 @@
 		group?: string;
 		/** What the column means, shown on hover. */
 		hint?: string;
-		/** What the column sorts by; null when the row has no such thing. */
+		/** The value that the column sorts by, or null when the row has none. */
 		value: (row: Row) => number | string | null;
 		text?: (row: Row) => string;
 		cell?: Snippet<[Row]>;

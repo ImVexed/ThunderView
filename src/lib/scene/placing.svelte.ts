@@ -1,6 +1,6 @@
 import type { Point3 } from './solids.ts';
 
-/** The target of a 3D view. It stands where the page puts it until someone drags it. */
+/** The target of a 3D view. It stays where the page puts it until someone drags it. */
 export class Placing {
 	#start: () => Point3;
 	#moved = $state.raw<Point3>();
@@ -13,7 +13,7 @@ export class Placing {
 	get at(): Point3 {
 		return this.#moved ?? this.#start();
 	}
-	/** Where it was last let go. Scales follow this, so that they hold still during a drag. */
+	/** Where it was last let go. Scales are computed from this, so that they stay fixed during a drag. */
 	get settled(): Point3 {
 		return this.#released ?? this.#start();
 	}
@@ -29,7 +29,7 @@ export class Placing {
 		this.#moved = to;
 		if (!this.#dragging) this.#released = to;
 	}
-	/** Moves it, keeping it within a distance of the middle. */
+	/** Moves it, but no farther from the centre than `reach`. */
 	moveWithin(reach: number, to: Point3) {
 		const share = Math.min(1, reach / Math.hypot(...to));
 		this.move([to[0] * share, to[1] * share, to[2] * share]);

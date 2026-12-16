@@ -1,7 +1,7 @@
 /**
  * How good each value is among its neighbours: the share of the others that are
- * worse. The best value gets 1 if no other row shares it, and a value that
- * most rows share gets little.
+ * worse. The best value gets 1 if no other row shares it. A value that
+ * most rows share gets a low score, because few rows are worse.
  */
 export function standing(values: (number | null)[], better: 'high' | 'low'): (number | null)[] {
 	const known = values.filter((value) => value !== null).sort((a, b) => a - b);

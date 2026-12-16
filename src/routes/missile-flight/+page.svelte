@@ -83,7 +83,7 @@
 	const columns: Column<Row>[] = $derived([
 		{ key: 'name', label: 'Missile', value: (row) => row.name },
 		{ key: 'carriers', label: 'Carried by', value: (row) => row.carriers.length, cell: carriersCell },
-		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating that carries it' },
+		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating of the aircraft that carry it' },
 		{ key: 'guidance', label: 'Guidance', value: (row) => row.guidance, hint: 'IR: heat seeker. SARH: follows the launching jet’s radar. ARH: own radar. IOG: inertial. DL: datalink.' },
 		{ key: 'overload', label: 'Pull', unit: 'G', value: (row) => row.overload, better: 'high', hint: 'Limit in the game files' },
 		{ key: 'tvc', label: 'TVC', value: (row) => (row.thrustVectoring ? 'yes' : null), hint: 'Steers with its motor as well as its fins' },
@@ -100,7 +100,7 @@
 		{ key: 'angle', label: 'Off-nose', unit: '°', value: (row) => row.view?.lockAngle ?? null, better: 'high', hint: 'How far off the nose it can lock before launch' },
 		{ key: 'flares', label: 'Against flares', value: flares, hint: 'Imaging seekers track a shape. A gate ignores heat outside a narrow cone. Two-colour seekers tell flares from engines.' },
 		{ key: 'gimbal', label: 'Gimbal', unit: '°', value: (row) => row.view?.gimbal ?? null, better: 'high', hint: 'How far the seeker turns in flight' },
-		{ key: 'rate', label: 'Track', unit: '°/s', value: (row) => row.view?.rate ?? null, better: 'high', hint: 'Fastest the seeker follows a target' },
+		{ key: 'rate', label: 'Track', unit: '°/s', value: (row) => row.view?.rate ?? null, better: 'high', hint: 'Highest rate at which the seeker can follow a target' },
 		{ key: 'mass', label: 'Mass', unit: 'kg', value: (row) => row.mass, text: (row) => row.mass.toFixed(0), better: 'low' }
 	]);
 	const LINEUPS = [

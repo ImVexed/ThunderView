@@ -25,7 +25,7 @@ export function axisOf(values: number[]): Axis {
 	return { at: (value) => (value - from) / (to - from), ticks: Array.from({ length: Math.floor(to / step) - first + 1 }, (_, i) => +((first + i) * step).toFixed(6)) };
 }
 
-/** The labels that fit without touching one placed before them or leaving the frame, by index. */
+/** Indexes of the labels that fit in the frame without touching a label placed before them. */
 export function labelsThatFit(points: { x: number; y: number; width: number }[], width: number, height = 14): Set<number> {
 	const placed: { left: number; right: number; y: number }[] = [];
 	const fit = new Set<number>();

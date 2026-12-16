@@ -5,7 +5,7 @@ import { block, readConfig, readFolder, readNames, type Block } from './source.t
 export interface SourceUnit extends Unit {
 	domain: 'ground' | 'air';
 	file: Block;
-	/** Modifications the unit can research, lower-cased. */
+	/** Modifications that can be researched for the unit, in lower case. */
 	modifications: Set<string>;
 }
 

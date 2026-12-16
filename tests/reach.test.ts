@@ -7,8 +7,8 @@ const all = sams as unknown as Sam[];
 const sam = (id: string) => all.find((candidate) => candidate.id === id)!;
 
 describe('a shot at a jet that runs', () => {
-	// The distance grows until the missile is faster than the jet. That turning
-	// point used to count as flying past, for whichever shots a step landed on.
+	// The distance grows until the missile is faster than the jet. The simulation
+	// must not take the moment when it starts to shrink for flying past.
 	it('hits from every distance up to the edge of reach', () => {
 		for (const id of ['vt1', '9m331', 'roland-3', '9m311-1m']) {
 			const { flight, maxRange, running } = sam(id);

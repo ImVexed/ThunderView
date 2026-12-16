@@ -38,7 +38,7 @@ export interface Trail {
 export interface Sweep {
 	colour: string;
 	profile: Point[];
-	/** Degrees either side of ahead; 180 for a full circle. */
+	/** Degrees to either side of straight ahead, or 180 for a full circle. */
 	half: number;
 	/** Seconds for one turn, or for one pass from side to side. */
 	period: number;
@@ -92,7 +92,7 @@ export function createStage(host: HTMLElement, marker: HTMLElement, events: { mo
 	const size = new THREE.Vector2(1, 1);
 	let frame: Frame = { home: 'launcher', extent: 10, height: 10, stretch: 1 };
 	let target: Target = { at: [5, 2, 0], heading: [-1, 0], speed: 0 };
-	/** Seconds that the antennas have turned and the missiles have flown. */
+	/** Animation time in seconds, for the antennas and for the missiles. */
 	let turning = 0;
 	let flying = 0;
 	let waiting = 0;
@@ -276,7 +276,7 @@ export function createStage(host: HTMLElement, marker: HTMLElement, events: { mo
 	}
 
 	const bearing = () => Math.atan2(target.at[2], target.at[0]);
-	/** Puts everything that moves where it is now. */
+	/** Updates the position of everything that moves. */
 	function place() {
 		const turn = -bearing();
 		layers.plane.rotation.y = turn;
@@ -396,7 +396,7 @@ export function createStage(host: HTMLElement, marker: HTMLElement, events: { mo
 			const grown = next.extent / frame.extent;
 			frame = next;
 			everything();
-			// The view the reader turned to is kept, and only moves in or out with the scale.
+			// Keeps the angle that the reader turned to, and moves the camera in or out with the scale.
 			camera.position.multiplyScalar(grown);
 			controls.target.multiplyScalar(grown);
 			limits();

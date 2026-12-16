@@ -23,7 +23,7 @@
 	--s3: #00a888;
 	--s4: #d28e05;
 	--s5: #e24d8b;
-	/* Best in a column, as an RGB triple for its alpha. */
+	/* RGB triple for the shade of the best values in a column. How good the value is sets the alpha. */
 	--best: 46 140 130;
 	--sky-top: #0c1114;
 	--sky-low: #1a2022;
@@ -124,7 +124,7 @@ h2 {
 	margin-left: auto;
 	color: var(--ink-3);
 }
-/* A table beside the charts of its picked rows, filling the window. */
+/* A table and the charts of its picked rows, side by side. Together they fill the window. */
 .split {
 	display: grid;
 	grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);

@@ -11,8 +11,8 @@ const flightOf = (file: string) => readFlight(rockets.find(([name]) => name === 
 
 describe('the flight simulation', () => {
 	it('flies as far as the launch tables in the game files say', () => {
-		// timeMax holds the flight time to the edge of each range. The range plus
-		// what the target covers in that time is the distance the missile flies.
+		// timeMax holds the flight time to the edge of each range. The missile flies
+		// that range plus the distance that the target covers in the same time.
 		const errors = rockets.flatMap(([, rocket]) => {
 			const flight = readFlight(rocket, false);
 			if (flight.loft) return [];

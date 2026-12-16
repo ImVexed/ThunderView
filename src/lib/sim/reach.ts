@@ -2,7 +2,7 @@ import type { Envelope, FlightModel } from '../model/types.ts';
 import { atmosphere } from './atmosphere.ts';
 import { fly, type Flight, type FlightOptions } from './missile.ts';
 
-/** Speed of the jet that envelopes are worked out against, as in the game's own launch tables. */
+/** Mach number of the target that envelopes are simulated against. The game's own launch tables use the same. */
 export const JET_MACH = 0.9;
 /** Altitude up to which envelopes are drawn, in metres. Few jets fly higher. */
 export const CEILING = 15_000;

@@ -1,7 +1,7 @@
 /**
  * Calls `step` with the seconds since the last frame until it returns false.
- * The first frame can carry a time from before the loop began, so time never
- * runs backwards, and a tab that was hidden does not jump ahead.
+ * The seconds are never negative, because the first frame can be stamped before
+ * the loop began, and never above 0.1, so that a hidden tab does not jump ahead.
  */
 export function everyFrame(step: (seconds: number) => boolean | void): () => void {
 	let last = performance.now();

@@ -31,7 +31,7 @@
 		name?: string;
 		caption: string;
 		onmove: (at: Point3) => void;
-		/** Pages keep their scale still while this is true. */
+		/** True while the target is dragged. Pages keep their scale fixed during that time. */
 		dragging?: boolean;
 		controls?: Snippet;
 	} = $props();
@@ -60,7 +60,7 @@
 		};
 	});
 
-	// Moving the target leaves most of the scene as it was, so each part is sent on only when it has changed.
+	// Only the parts of the scene that changed are sent on, because a moving target leaves most of them as they were.
 	const sent: Record<string, string> = {};
 	function send<T>(part: string, value: T, act: (stage: Stage, value: T) => void) {
 		if (!stage) return;

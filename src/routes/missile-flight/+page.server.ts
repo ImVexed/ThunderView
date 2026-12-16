@@ -21,7 +21,7 @@ export const load = () => {
 				return { head: simulatedRange(missile.flight, altitude, speed, speed), tail: simulatedRange(missile.flight, altitude, speed, -speed), evadingHead: 0, evadingTail: 0 };
 			});
 			const { zones, ...rest } = missile;
-			// The jet that flies this missile when it is taken to the air radar page.
+			// The jet that carries this missile in the link to the duel.
 			const jet = missile.seeker === 'ir' ? undefined : radarJets.find((fighter) => fighter.missiles.includes(missile.id))?.id;
 			return { ...rest, ranges, simulated: zones.length === 0, jet };
 		})

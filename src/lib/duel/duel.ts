@@ -4,7 +4,7 @@ import { AIR_BATTLE_START } from '#lib/scene/standoff.ts';
 import { atmosphere } from '#lib/sim/atmosphere.ts';
 import { fly, type Sample } from '#lib/sim/missile.ts';
 
-/** Radar cross-section every jet starts from, before the stealth figure in the game files. */
+/** Radar cross-section of every jet in square metres, before it is multiplied by the stealth figure in the game files. */
 export const JET_RCS = 5;
 
 /** Farthest head-on launch that still hits in the simulation, in metres. */
@@ -83,7 +83,7 @@ export interface Side {
 	locks: number;
 	shoots: number;
 	happenings: Happening[];
-	/** The missile every tenth of a second after launch. Its `x` counts from where it was fired. */
+	/** The missile at every tenth of a second after launch. Its `x` is 0 where it was fired. */
 	shot: Sample[];
 }
 

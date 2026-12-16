@@ -16,10 +16,10 @@ function sensorsOf(unit: SourceUnit): [string, Block][] {
 	});
 }
 
-/** Target size of most radar files, for the few early sets that state none. */
+/** Radar cross-section in square metres that most radar files are rated against. Used for the few early radars whose files give none. */
 const USUAL_RCS = 3;
 
-/** Radar beams state a target size of some square metres; optical trackers use heat, in thousands. */
+/** The same field holds a few square metres for radar beams, and a heat value in the thousands for optical trackers. */
 const isRadar = (transceiver: Block) => num(transceiver.rcs, USUAL_RCS) < 100;
 
 /** Names of beams that look for aircraft, rather than at the ground, at sea or down a gun sight. */
@@ -133,7 +133,7 @@ function patternOf(key: string, pattern: Block): ScanPattern | null {
 	const bars = num(pattern.barsCount, 1);
 	const stack = num(pattern.barHeight) * bars;
 	const circle = pattern.type === 'cylinder';
-	// A pyramid swept in rows stacks its bars upwards; swept in columns it lays them side by side.
+	// A pyramid scan covers its zone in rows from bottom to top, or in columns side by side.
 	const halfElevation = circle || pattern.rowMajor === true ? stack / 2 : num(pattern.width);
 	const halfAzimuth = circle ? 180 : Math.min(180, pattern.rowMajor === true ? num(pattern.width) : stack / 2);
 	const centre = Math.min(limits[1], Math.max(limits[0], num(pattern.centerElevation)));
@@ -143,7 +143,7 @@ function patternOf(key: string, pattern: Block): ScanPattern | null {
 		halfAzimuth,
 		elevation: [centre - halfElevation, centre + halfElevation],
 		refresh: period,
-		// A cylinder turns once for every bar; everything else covers its zone in one go.
+		// A cylinder scan turns once for each bar, so one turn takes a share of the period.
 		sweep: circle ? period / bars : period
 	};
 }
