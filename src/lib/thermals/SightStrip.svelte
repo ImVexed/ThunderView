@@ -100,6 +100,15 @@
 	.size {
 		color: var(--ink-3);
 	}
+	/* On a phone the samples sit in one row that scrolls sideways, so the table stays near the top. */
+	@media (max-width: 700px) {
+		ul {
+			grid-template-columns: none;
+			grid-auto-flow: column;
+			grid-auto-columns: 150px;
+			overflow-x: auto;
+		}
+	}
 	@media (min-width: 1700px) {
 		section {
 			flex-wrap: nowrap;
