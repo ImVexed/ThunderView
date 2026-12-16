@@ -1,0 +1,488 @@
+{{- /*
+	Missile flight comparison.
+
+	Collects the guided missiles of aircraft and of anti-air vehicles from the
+	datamine, reduces each one to the parameters the flight simulation reads,
+	notes how it is guided and at which battle ratings it is carried, and hands
+	the list to the page as JSON. The simulation itself lives in
+	/js/missilesim.js, the page logic in /js/missileflight.js.
+*/ -}}
+
+{{- $weapons := $.Site.Data.gamedata.weapons }}
+{{- $wpcost := $.Site.Data.config.wpcost }}
+{{- if not (reflect.IsMap $wpcost) }}{{- $wpcost = dict }}{{- end }}
+{{- $s := newScratch }}
+
+{{- /* References to other files, as they appear inside vehicle and weapon files. */ -}}
+{{- $rocketRef := "(?i)rocketguns/[a-z0-9_.-]+\\.blk" }}
+{{- $containerRef := "(?i)containers/[a-z0-9_.-]+\\.blk" }}
+{{- $presetRef := "(?i)weaponpresets/[a-z0-9_.-]+\\.blk" }}
+{{- $groundRef := "(?i)groundmodels_weapons/[a-z0-9_.-]+\\.blk" }}
+{{- /* Turns such a reference into the name of the file it points at. */ -}}
+{{- $toFile := "(?i)^.*/|\\.blk$" }}
+
+{{- /*
+	Display names, read once. Keys are lowercased because the name file and the
+	file names disagree on case.
+*/ -}}
+{{- $s.SetInMap "names" "" "" }}
+{{- range getCSV ";" "War-Thunder-Datamine/lang.vromfs.bin_u/lang/units_weaponry.csv" }}
+	{{- $s.SetInMap "names" (lower (index . 0)) (index . 1) }}
+{{- end }}
+{{- $names := $s.Get "names" }}
+
+{{- $missiles := slice }}
+
+{{- /* ---- Air-to-air missiles ------------------------------------------- */ -}}
+{{- $s.SetInMap "owner" "" "" }}
+{{- range $file, $val := $weapons.rocketguns }}
+	{{- $r := index $val "rocket" }}
+	{{- if reflect.IsMap $r }}
+		{{- if and (eq (index $r "bulletType") "aam") (reflect.IsMap (index $r "guidance")) }}
+			{{- $name := index $names (lower (print "weapons/" $file "/short")) }}
+			{{- if not $name }}{{- $name = index $names (lower (print "weapons/" $file)) }}{{- end }}
+			{{- if not $name }}{{- $name = $file }}{{- end }}
+
+			{{- /* The same missile is stored once per pylon or aircraft variant; keep one. */ -}}
+			{{- $id := printf "%s|%v|%v|%v|%v|%v|%v|%v|%v|%v" $name (index $r "mass") (index $r "massEnd") (index $r "massEnd1") (index $r "force") (index $r "force1") (index $r "timeFire") (index $r "timeFire1") (index $r "CxK") (index $r "caliber") }}
+			{{- $s.SetInMap "owner" (lower $file) $id }}
+			{{- if not ($s.Get (print "seen:" $id)) }}
+				{{- $s.Set (print "seen:" $id) true }}
+				{{- $info := partial "missileflight-rocket.html" (dict "rocket" $r "surface" false) }}
+				{{- $missiles = $missiles | append (dict "id" $id "key" $file "name" $name "launch" "air" "seeker" $info.seeker "rocket" $info.rocket) }}
+			{{- end }}
+		{{- end }}
+	{{- end }}
+{{- end }}
+{{- $owner := $s.Get "owner" }}
+
+{{- /*
+	Which aircraft carry which missile. An aircraft names its weapons either in
+	its own WeaponSlots or, in older files, in separate preset files; a weapon
+	is a missile file, or a launcher ("container") that holds missiles.
+	wpcost gives each vehicle's battle rating as economicRankHistorical, where
+	the battle rating is rank / 3 + 1.
+*/ -}}
+{{- $s.SetInMap "containers" "" (slice) }}
+{{- range $file, $val := $weapons.containers }}
+	{{- with findRE $rocketRef (jsonify $val) }}
+		{{- $s.SetInMap "containers" (lower $file) . }}
+	{{- end }}
+{{- end }}
+{{- $containers := $s.Get "containers" }}
+
+{{- $flightmodels := $.Site.Data.gamedata.flightmodels }}
+{{- $presets := dict }}
+{{- if reflect.IsMap $flightmodels }}
+	{{- with index $flightmodels "weaponpresets" }}{{- $presets = . }}{{- end }}
+{{- end }}
+{{- range $unit, $fm := $flightmodels }}
+	{{- $cost := index $wpcost $unit }}
+	{{- if and (reflect.IsMap $cost) (reflect.IsMap $fm) (not (in $unit "_killstreak")) }}
+		{{- if isset $cost "economicRankHistorical" }}
+			{{- $rank := index $cost "economicRankHistorical" }}
+			{{- $text := "" }}
+			{{- if isset $fm "WeaponSlots" }}
+				{{- $text = jsonify (index $fm "WeaponSlots") }}
+			{{- else }}
+				{{- range findRE $presetRef (jsonify (index $fm "weapon_presets")) | uniq }}
+					{{- with index $presets (lower (replaceRE $toFile "" .)) }}
+						{{- $text = print $text (jsonify .) }}
+					{{- end }}
+				{{- end }}
+			{{- end }}
+			{{- $refs := findRE $rocketRef $text }}
+			{{- range findRE $containerRef $text | uniq }}
+				{{- with index $containers (lower (replaceRE $toFile "" .)) }}
+					{{- $refs = $refs | append . }}
+				{{- end }}
+			{{- end }}
+			{{- range $refs | uniq }}
+				{{- with index $owner (lower (replaceRE $toFile "" .)) }}
+					{{- $s.Add (print "ranks:" .) (slice $rank) }}
+				{{- end }}
+			{{- end }}
+		{{- end }}
+	{{- end }}
+{{- end }}
+
+{{- /* ---- Missiles of anti-air vehicles --------------------------------- */ -}}
+
+{{- /* Which ground vehicles mount which weapon file, as fitted or after a modification. */ -}}
+{{- range $unit, $tm := $.Site.Data.gamedata.units.tankmodels }}
+	{{- $cost := index $wpcost $unit }}
+	{{- if and (reflect.IsMap $cost) (reflect.IsMap $tm) }}
+		{{- if isset $cost "economicRankHistorical" }}
+			{{- $rank := index $cost "economicRankHistorical" }}
+			{{- $text := print (jsonify (index $tm "commonWeapons")) (jsonify (index $tm "modifications")) (jsonify (index $tm "WeaponPilons")) }}
+			{{- range findRE $groundRef $text | uniq }}
+				{{- $s.Add (print "mounts:" (lower (replaceRE $toFile "" .))) (slice $rank) }}
+			{{- end }}
+		{{- end }}
+	{{- end }}
+{{- end }}
+
+{{- /*
+	A launcher file holds its default missile as "bullet" (or "rocket") and any
+	alternatives as named blocks with a "bullet" of their own. The flight
+	parameters sit on the bullet or on a "rocket" block inside it.
+	Surface-to-surface missiles (guidanceType "sns") share the bullet type and
+	are left out.
+*/ -}}
+{{- range $file, $val := $weapons.groundmodels_weapons }}
+	{{- if reflect.IsMap $val }}
+		{{- $blocks := slice }}
+		{{- range $key, $sub := $val }}
+			{{- $candidate := false }}
+			{{- if or (eq $key "bullet") (eq $key "rocket") }}
+				{{- $candidate = $sub }}
+			{{- else if reflect.IsMap $sub }}
+				{{- $candidate = index $sub "bullet" }}
+			{{- end }}
+			{{- if reflect.IsMap $candidate }}
+				{{- $blocks = $blocks | append $candidate }}
+			{{- else if reflect.IsSlice $candidate }}
+				{{- range $candidate }}
+					{{- if reflect.IsMap . }}{{- $blocks = $blocks | append . }}{{- end }}
+				{{- end }}
+			{{- end }}
+		{{- end }}
+
+		{{- range $block := $blocks }}
+			{{- $flight := $block }}
+			{{- $inner := index $block "rocket" }}
+			{{- if reflect.IsMap $inner }}
+				{{- if isset $inner "mass" }}{{- $flight = $inner }}{{- end }}
+			{{- end }}
+			{{- $isSam := or (eq (index $block "bulletType") "sam_tank") (eq (index $flight "bulletType") "sam_tank") }}
+			{{- if and $isSam (reflect.IsMap (index $flight "guidance")) (ne (index $flight "guidanceType") "sns") }}
+				{{- $bullet := index $block "bulletName" }}
+				{{- if not $bullet }}{{- $bullet = index $flight "bulletName" }}{{- end }}
+				{{- if not $bullet }}{{- $bullet = $file }}{{- end }}
+				{{- $id := print "spaa/" (lower $bullet) }}
+
+				{{- with $s.Get (print "mounts:" (lower $file)) }}
+					{{- $s.Add (print "ranks:" $id) . }}
+				{{- end }}
+
+				{{- if not ($s.Get (print "seen:" $id)) }}
+					{{- $s.Set (print "seen:" $id) true }}
+					{{- /* The name under the bullet's own key is the one the game shows for a vehicle's ammunition. */ -}}
+					{{- $lookup := lower $bullet }}
+					{{- $name := index $names $lookup }}
+					{{- if not $name }}{{- $name = index $names (print "weapons/" $lookup "/short") }}{{- end }}
+					{{- if not $name }}{{- $name = index $names (print "weapons/" $lookup) }}{{- end }}
+					{{- if not $name }}{{- $name = $bullet }}{{- end }}
+					{{- $info := partial "missileflight-rocket.html" (dict "rocket" $flight "surface" true) }}
+					{{- $missiles = $missiles | append (dict "id" $id "key" $id "name" $name "launch" "ground" "seeker" $info.seeker "rocket" $info.rocket) }}
+				{{- end }}
+			{{- end }}
+		{{- end }}
+	{{- end }}
+{{- end }}
+
+{{- /* ---- Attach the battle ratings ------------------------------------- */ -}}
+{{- $export := slice }}
+{{- range $missiles }}
+	{{- $ranks := slice }}
+	{{- with $s.Get (print "ranks:" .id) }}{{- $ranks = sort (uniq .) }}{{- end }}
+	{{- $export = $export | append (dict "key" .key "name" .name "launch" .launch "seeker" .seeker "ranks" $ranks "rocket" .rocket) }}
+{{- end }}
+
+<style>
+	.mf {
+		--mf-surface: #181818;
+		--mf-panel: #141e24;
+		--mf-text: #d8d8d8;
+		--mf-text-2: #b8b8b8;
+		--mf-rule: #383838;
+		margin-top: 1rem;
+		color: var(--mf-text);
+	}
+	.mf [hidden] {
+		display: none !important;
+	}
+	.mf-controls {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem 2rem;
+		align-items: flex-start;
+		padding: 0.75rem 1rem;
+		background: var(--mf-panel);
+		border-radius: 8px;
+	}
+	.mf-group {
+		display: grid;
+		gap: 0.4rem;
+		min-width: 16rem;
+		flex: 1 1 16rem;
+	}
+	.mf-group--missiles {
+		flex: 2 1 22rem;
+	}
+	.mf-group-title {
+		font-weight: 600;
+		color: var(--mf-text);
+	}
+	.mf-sets {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+	}
+	.mf-set {
+		padding: 0.3rem 0.75rem;
+		border: 1px solid var(--mf-rule);
+		border-radius: 999px;
+		background: var(--mf-surface);
+		color: var(--mf-text);
+		font: inherit;
+		cursor: pointer;
+	}
+	.mf-set:hover:not(:disabled),
+	.mf-set:focus-visible {
+		border-color: var(--mf-text-2);
+	}
+	.mf-set[aria-pressed="true"] {
+		background: #338ced;
+		border-color: #338ced;
+		color: #0b0f14;
+	}
+	.mf-set:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.mf-set-count {
+		margin-left: 0.45rem;
+		color: var(--mf-text-2);
+		font-variant-numeric: tabular-nums;
+	}
+	.mf-set[aria-pressed="true"] .mf-set-count {
+		color: inherit;
+	}
+	.mf-br {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--mf-text-2);
+	}
+	.mf .mf-br select {
+		width: auto;
+	}
+	.mf-field {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0 0.75rem;
+		align-items: baseline;
+	}
+	.mf-field label {
+		color: var(--mf-text-2);
+	}
+	.mf-field output {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.mf-field input[type="range"] {
+		grid-column: 1 / -1;
+		width: 100%;
+		accent-color: #338ced;
+	}
+	.mf select {
+		width: 100%;
+		padding: 0.35rem 0.5rem;
+		background: var(--mf-surface);
+		color: var(--mf-text);
+		border: 1px solid var(--mf-rule);
+		border-radius: 6px;
+		font: inherit;
+	}
+	.mf-hint {
+		color: var(--mf-text-2);
+		font-size: 0.85rem;
+	}
+	.mf-legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin: 1rem 0 0.5rem;
+		padding: 0;
+		list-style: none;
+	}
+	.mf-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.2rem 0.3rem 0.2rem 0.6rem;
+		border: 1px solid var(--mf-rule);
+		border-radius: 999px;
+	}
+	.mf-key {
+		display: inline-block;
+		width: 1.75rem;
+		height: 0.5rem;
+		flex: none;
+		vertical-align: middle;
+	}
+	.mf-diamond {
+		display: inline-block;
+		width: 0.55rem;
+		height: 0.55rem;
+		margin: 0 0.2rem;
+		background: #8a8a8a;
+		transform: rotate(45deg);
+		flex: none;
+	}
+	.mf-chip button {
+		width: 1.5rem;
+		height: 1.5rem;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--mf-text-2);
+		font: inherit;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.mf-chip button:hover,
+	.mf-chip button:focus-visible {
+		background: var(--mf-rule);
+		color: var(--mf-text);
+	}
+	.mf-charts {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1.25rem;
+	}
+	@media (min-width: 70rem) {
+		.mf-charts {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.mf-chart--wide {
+			grid-column: 1 / -1;
+		}
+	}
+	.mf-chart h2 {
+		margin: 0 0 0.25rem;
+		font-size: 1rem;
+		font-weight: 600;
+	}
+	.mf-canvas {
+		position: relative;
+		height: 20rem;
+	}
+	.mf-chart--wide .mf-canvas {
+		height: 24rem;
+	}
+	.mf-note {
+		margin: 0.75rem 0;
+		color: var(--mf-text-2);
+		font-size: 0.9rem;
+	}
+	.mf-results {
+		margin: 0.5rem 0;
+		min-width: max-content;
+		background: var(--mf-panel);
+		font-size: 0.85rem;
+	}
+	.mf-results th,
+	.mf-results td {
+		text-align: left;
+		vertical-align: middle;
+	}
+	.mf-results .mf-num {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.mf-results th button {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	.mf-results th button::after {
+		content: "▲▼";
+		margin-left: 0.35rem;
+		font-size: 0.65em;
+		opacity: 0.45;
+	}
+	.mf-results th[aria-sort="ascending"] button::after {
+		content: "▲";
+		opacity: 0.9;
+	}
+	.mf-results th[aria-sort="descending"] button::after {
+		content: "▼";
+		opacity: 0.9;
+	}
+	.mf-results td:first-child {
+		max-width: 26rem;
+		white-space: normal;
+	}
+	.mf-results-wrap {
+		overflow-x: auto;
+	}
+</style>
+
+<div class="mf" id="missile-flight">
+	<div class="mf-controls">
+		<div class="mf-group mf-group--missiles">
+			<span class="mf-group-title">Missiles</span>
+			<div class="mf-sets" id="mf-sets" role="group" aria-label="Show every missile of one kind"></div>
+			<div class="mf-br">
+				<label for="mf-br-min">Battle rating</label>
+				<select id="mf-br-min" aria-label="Lowest battle rating"></select>
+				<span>to</span>
+				<select id="mf-br-max" aria-label="Highest battle rating"></select>
+			</div>
+			<span class="mf-hint" id="mf-set-hint"></span>
+			<select id="mf-add" aria-label="Add a missile to the comparison"></select>
+			<span class="mf-hint" id="mf-add-hint"></span>
+		</div>
+		<div class="mf-group" id="mf-carrier">
+			<span class="mf-group-title">Carrier</span>
+		</div>
+		<div class="mf-group" id="mf-target">
+			<span class="mf-group-title">Target</span>
+		</div>
+	</div>
+
+	<ul class="mf-legend" id="mf-legend" aria-label="Missiles in the comparison"></ul>
+
+	<p class="mf-note">
+		Simulated from datamine parameters. The game does not publish its flight model, so these curves approximate
+		the in-game comparison window; missiles that loft are the least accurate. Missiles of anti-air vehicles
+		start on the ground at rest. Battle ratings are those of the vehicles that carry a missile, in realistic battles.
+	</p>
+
+	<div class="mf-charts">
+		<section class="mf-chart mf-chart--wide">
+			<h2>Altitude over distance from the launch point</h2>
+			<div class="mf-canvas"><canvas id="mf-trajectory" role="img" aria-label="Flight path of each missile: altitude against distance from the launch point"></canvas></div>
+		</section>
+		<section class="mf-chart">
+			<h2>Speed over time</h2>
+			<div class="mf-canvas"><canvas id="mf-speed" role="img" aria-label="Speed of each missile against time since launch"></canvas></div>
+		</section>
+		<section class="mf-chart">
+			<h2>Distance to target over time</h2>
+			<div class="mf-canvas"><canvas id="mf-distance" role="img" aria-label="Distance from each missile to the target against time since launch"></canvas></div>
+		</section>
+	</div>
+
+	<div class="mf-results-wrap">
+		<table class="spaced mf-results" id="mf-results">
+			<thead>
+				<tr></tr>
+			</thead>
+			<tbody></tbody>
+		</table>
+	</div>
+</div>
+
+<script>
+	window.missileFlightData = {{ $export }};
+</script>
+<script src="/js/missilesim.js"></script>
+<script src="/js/missileflight.js"></script>

@@ -1,0 +1,42 @@
+<table class="thermal" style="background: #141e24; min-width: max-content;margin: 0.3rem;">
+	<tr>
+	  <th>Radar</th>
+	  <th>Range</th>
+	  <th>MaxRange</th>
+	  <th>ElevationAngle</th>
+	</tr>
+{{- range $i, $val := $.Site.Data.gamedata.sensors }}
+	{{- if eq .type "radar" }}
+		{{- if or .transivers.search .transivers.common}}
+			<tr>
+				<td style="text-align: left;position:relative;width:7rem;vertical-align:middle;text-overflow: ellipsis;overflow:hidden;white-space: nowrap;">
+					{{- .name -}}
+				</td>
+				<td style="width:5rem;">
+					{{- if .transivers.search }}
+						{{- .transivers.search.range }}m
+					{{else if .transivers.common}}
+						{{- .transivers.common.range }}m
+					{{- end }}
+				</td>
+				<td style="width:5rem;">
+					{{- if .transivers.search }}
+						{{- .transivers.search.rangeMax }}m
+					{{else if .transivers.common}}
+						{{- .transivers.common.rangeMax }}m
+					{{- end }}
+				</td>
+				<td style="width:8rem;">
+					{{- if and .scanPatterns.search .scanPatterns.search.barHeight}}
+						{{- mul .scanPatterns.search.barHeight .scanPatterns.search.barsCount }}°
+					{{else if and .scanPatterns.common .scanPatterns.common.barHeight}}
+						{{- mul .scanPatterns.common.barHeight .scanPatterns.common.barsCount }}°
+					{{else if and .scanPatterns.searchWide .scanPatterns.searchWide.barsCount }}
+						{{- mul .scanPatterns.searchWide.barHeight .scanPatterns.searchWide.barsCount }}
+					{{- end }}
+				</td>
+			</tr>
+		{{- end }}
+		{{- end }}
+{{- end }}
+</table>
