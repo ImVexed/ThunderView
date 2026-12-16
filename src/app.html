@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<!-- The site has its own dark and light views, so Dark Reader should leave it alone. -->
+		<meta name="darkreader-lock" />
+		<link rel="icon" href="/favicon.svg" />
+		<script>
+			document.documentElement.dataset.polarity =
+				localStorage.polarity ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'black-hot' : 'white-hot');
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="hover">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

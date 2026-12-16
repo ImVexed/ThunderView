@@ -1,0 +1,185 @@
+/*
+ * The site borrows its look from a thermal imager. White-hot draws warm things
+ * bright on a dark field, black-hot reverses it, and the two are the themes.
+ * Colour is kept for meaning: blue is you, orange is what is hunting you, and
+ * green is night vision.
+ */
+:root {
+	--ground: #0d0f0e;
+	--panel: #141716;
+	--raised: #1d211f;
+	--line: #282d2a;
+	--line-strong: #414945;
+	--ink: #edf0ec;
+	--ink-2: #aab1ab;
+	--ink-3: #7d867f;
+	/* Heat: how strongly something glows, as an alpha over the ground. */
+	--heat: 255 255 255;
+	--you: #338ced;
+	--threat: #e76624;
+	--night: #3ecb76;
+	--on-night: #05170c;
+	--shade: 0 0 0;
+	color-scheme: dark;
+}
+:root[data-polarity='black-hot'] {
+	--ground: #e6e9e4;
+	--panel: #f3f5f1;
+	--raised: #ffffff;
+	--line: #d0d5ce;
+	--line-strong: #a3aba2;
+	--ink: #131614;
+	--ink-2: #454d47;
+	--ink-3: #626a64;
+	--heat: 12 15 13;
+	--you: #1f6fd1;
+	--threat: #c94a12;
+	--night: #1b8345;
+	--on-night: #ffffff;
+	--shade: 60 70 62;
+	color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	background: var(--ground);
+	color: var(--ink);
+	font: 400 15px/1.45 'Archivo Variable', system-ui, sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+figure,
+ol,
+ul {
+	margin: 0;
+	padding: 0;
+}
+ol,
+ul {
+	list-style: none;
+}
+a {
+	color: inherit;
+}
+img,
+svg,
+canvas {
+	display: block;
+}
+button,
+input,
+select {
+	font: inherit;
+	color: inherit;
+}
+button {
+	cursor: pointer;
+}
+:focus-visible {
+	outline: 2px solid var(--you);
+	outline-offset: 2px;
+}
+h1 {
+	font-size: clamp(1.6rem, 2.6vw, 2.35rem);
+	font-weight: 640;
+	font-stretch: 118%;
+	line-height: 1.08;
+	letter-spacing: -0.015em;
+	text-wrap: balance;
+}
+h2 {
+	font-size: 1.15rem;
+	font-weight: 640;
+	font-stretch: 110%;
+	letter-spacing: -0.005em;
+}
+.lead {
+	color: var(--ink-2);
+	max-width: 88ch;
+	text-wrap: pretty;
+}
+.narrow {
+	font-stretch: 80%;
+}
+.num {
+	font-variant-numeric: tabular-nums;
+}
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* One shape of control across the site. */
+.button,
+.field {
+	height: 34px;
+	padding: 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: 6px;
+	background: var(--panel);
+}
+.button:hover {
+	background: var(--raised);
+}
+.button[aria-pressed='true'],
+.button[aria-current] {
+	background: var(--ink);
+	border-color: var(--ink);
+	color: var(--ground);
+}
+
+input[type='range'] {
+	appearance: none;
+	width: 100%;
+	height: 24px;
+	margin: 0;
+	background: transparent;
+	cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+	height: 4px;
+	border-radius: 2px;
+	background: var(--line-strong);
+}
+input[type='range']::-moz-range-track {
+	height: 4px;
+	border-radius: 2px;
+	background: var(--line-strong);
+}
+input[type='range']::-webkit-slider-thumb {
+	appearance: none;
+	width: 18px;
+	height: 18px;
+	margin-top: -7px;
+	border-radius: 50%;
+	border: 3px solid var(--ground);
+	background: var(--ink);
+}
+input[type='range']::-moz-range-thumb {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	border: 3px solid var(--ground);
+	background: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
