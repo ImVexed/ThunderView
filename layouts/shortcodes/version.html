@@ -1,4 +1,9 @@
-{{- $version := os.ReadFile "/War-Thunder-Datamine/aces.vromfs.bin_u/version" }}
+{{- /* The datamine keeps its version file at the repository root; older checkouts have it under aces.vromfs.bin_u. */}}
+{{- $path := "/War-Thunder-Datamine/version" }}
+{{- if not (os.FileExists $path) }}
+	{{- $path = "/War-Thunder-Datamine/aces.vromfs.bin_u/version" }}
+{{- end }}
+{{- $version := chomp (os.ReadFile $path) }}
 
 <span style="position: absolute;
 right: 1rem;
