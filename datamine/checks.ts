@@ -1,6 +1,6 @@
 /**
- * The datamine changes shape without notice, and a lookup that stops matching
- * yields an empty page rather than an error. These checks fail the build instead.
+ * The layout of the datamine can change with any game update. A lookup that no
+ * longer matches would leave a page empty, so these checks fail the build.
  */
 import { NATIONS } from '../src/lib/model/types.ts';
 import type { AirRadar, Fighter, GroundRadarSet, Missile, OpticsUnit, Sam } from '../src/lib/model/types.ts';
@@ -23,7 +23,7 @@ export function problems(data: Dataset): string[] {
 	};
 	const atLeast = (name: string, rows: unknown[], floor: number) => expect(rows.length >= floor, `${name}: ${rows.length} rows, expected at least ${floor}`);
 
-	// Floors sit at roughly three quarters of the counts in datamine 2.63.0.9.
+	// The minimums are roughly three quarters of the counts in datamine 2.63.0.9.
 	atLeast('ground optics', data.ground, 400);
 	atLeast('air optics', data.air, 220);
 	atLeast('surface-to-air missiles', data.sams, 36);

@@ -11,7 +11,7 @@ const TOP = 20_000;
 const RAYS = 37;
 const SCAN = 60;
 
-/** Elevation of each ray in radians. They crowd towards the horizon, where long-range missiles do their work. */
+/** Elevation of each ray in radians. They are closer together near the horizon, where long-range missiles fly. */
 export const ELEVATIONS = Array.from({ length: RAYS }, (_, i) => (Math.PI / 2) * (i / (RAYS - 1)) ** 1.7);
 
 /** Point on a ray, as ground distance and altitude. */
@@ -44,7 +44,7 @@ function edge(hits: (slant: number) => boolean, good: number, bad: number): numb
 	return Math.round(good);
 }
 
-/** The longest unbroken run of hits, so that a lucky shot beyond the edge does not stretch the envelope. */
+/** The longest unbroken run of hits, so that a single hit beyond the edge does not stretch the envelope. */
 function longestRun(hits: boolean[]): [first: number, last: number] | null {
 	let best: [number, number] | null = null;
 	let start = -1;
@@ -80,7 +80,7 @@ export function outline(envelope: Envelope, ceiling = CEILING): [number, number]
 	const points: [number, number][] = [];
 	const live = envelope.far.map((_, ray) => ray).filter((ray) => envelope.far[ray] > 0);
 	for (let ray = 0; ray < RAYS; ray++) {
-		// A ray without a hit between two that have some is a gap in the body, not a dent in its edge.
+		// Skips a ray without a hit when rays on both sides of it have one, so that the outline does not dip to the launcher.
 		if (envelope.far[ray] === 0 && ray > live[0] && ray < live.at(-1)!) continue;
 		const point = pointOn(ray, envelope.far[ray]);
 		if (point[1] > ceiling) {

@@ -1,4 +1,4 @@
-/** The 3D view of the air defence and air radar pages. Loaded only in the browser. */
+/** The 3D view. It is loaded only in the browser. */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
@@ -17,7 +17,7 @@ export interface Frame {
 	/** Farthest distance and altitude shown, in kilometres. */
 	extent: number;
 	height: number;
-	/** How many times taller than life altitudes are drawn. */
+	/** Factor by which altitudes are stretched. */
 	stretch: number;
 }
 export interface Target {
@@ -45,7 +45,7 @@ export interface Sweep {
 }
 
 const DEG = Math.PI / 180;
-/** Lengths of the models on screen, in pixels. They keep their size at any distance. */
+/** Lengths of the models on screen, in pixels. Zooming does not change them, but they shrink when the target is close enough to overlap the model at the origin. */
 const PIXELS = { home: 62, target: 60, missile: 38 };
 
 const colourIn = (host: HTMLElement, colour: string) => {
@@ -53,7 +53,7 @@ const colourIn = (host: HTMLElement, colour: string) => {
 	return new THREE.Color(name ? getComputedStyle(host).getPropertyValue(name).trim() : colour);
 };
 
-/** A thin shell: clear where it faces the viewer and denser towards its rim, which makes its shape readable. */
+/** A thin shell, clear where it faces the viewer and denser towards its rim, so that its shape can be seen. */
 function shell(colour: THREE.Color, opacity: number): THREE.ShaderMaterial {
 	return new THREE.ShaderMaterial({
 		uniforms: { colour: { value: colour }, opacity: { value: opacity } },
@@ -104,7 +104,9 @@ export function createStage(host: HTMLElement, marker: HTMLElement, events: { mo
 	const draw = () => {
 		waiting = 0;
 		const perPixel = (2 * Math.tan((camera.fov / 2) * DEG)) / size.y;
-		for (const [model, pixels] of models) model.scale.setScalar(Math.max(1e-6, camera.position.distanceTo(model.position) * perPixel * pixels));
+		const apart = Math.hypot(...lift(target.at)) / (camera.position.length() * perPixel);
+		const fit = Math.min(1, Math.max(0.5, (apart * 1.6) / (PIXELS.home + PIXELS.target)));
+		for (const [model, pixels] of models) model.scale.setScalar(Math.max(1e-6, camera.position.distanceTo(model.position) * perPixel * pixels * fit));
 		renderer.render(scene, camera);
 		labels.render(scene, camera);
 	};
@@ -320,7 +322,7 @@ export function createStage(host: HTMLElement, marker: HTMLElement, events: { mo
 		const distance = Math.max(across / (half * camera.aspect), rise / half);
 		camera.position.copy(centre).add(new THREE.Vector3(Math.sin(home === 'jet' ? -yaw : yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(distance));
 		controls.target.copy(centre);
-		// A launcher stands on the ground, which nothing is to be seen through.
+		// Keeps the camera above the ground that a launcher stands on.
 		controls.maxPolarAngle = home === 'launcher' ? Math.PI / 2 - 0.01 : Math.PI;
 		limits();
 	}

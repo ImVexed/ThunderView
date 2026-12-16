@@ -2,10 +2,10 @@ import type { Missile } from '#lib/model/types.ts';
 import { atmosphere } from '#lib/sim/atmosphere.ts';
 import { fly, G, type Sample } from '#lib/sim/missile.ts';
 
-/** Below this speed in m/s a spent missile catches nothing that flies. */
+/** Once its motor is out, a missile below this speed in m/s is too slow to catch a jet. */
 const USEFUL_SPEED = 300;
 
-/** A level shot at nothing, up to the moment the missile is too slow to matter. */
+/** A level shot without a target, until the missile falls below the useful speed. */
 export function levelShot(missile: Missile, altitude: number, mach: number): Sample[] {
 	const { samples } = fly(
 		missile.flight,
@@ -17,7 +17,7 @@ export function levelShot(missile: Missile, altitude: number, mach: number): Sam
 	return spent < 0 ? samples : samples.slice(0, spent + 1);
 }
 
-/** Radius in metres of the circle flown at a steady pull, and the seconds it takes to come about on it. */
+/** Radius in metres of the circle flown at a steady pull, and the seconds it takes to turn around on it. */
 export function turnCircle(overload: number, speed: number): { radius: number; reversal: number } {
 	const radius = (speed * speed) / (overload * G);
 	return { radius, reversal: (Math.PI * radius) / speed };

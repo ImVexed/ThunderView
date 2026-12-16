@@ -13,8 +13,10 @@
 	import Steps from '#lib/duel/Steps.svelte';
 	import { lookAhead, TARGET_SIZES, type Look } from '#lib/radar/see.ts';
 	import SightCell from '#lib/radar/SightCell.svelte';
-	import type { Point3, Solid } from '#lib/scene/solids.ts';
+	import { Placing } from '#lib/scene/placing.svelte.ts';
+	import type { Solid } from '#lib/scene/solids.ts';
 	import Stage from '#lib/scene/Stage.svelte';
+	import { LONG_RANGE } from '#lib/scene/standoff.ts';
 	import { query } from '#lib/state/query.svelte.ts';
 	import BrRange, { TOP_RANK } from '#lib/ui/BrRange.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
@@ -56,7 +58,7 @@
 	const duel = $derived(playDuel(contenders, view.altitude));
 	const names = $derived<[string, string]>(a.fighter.name === b.fighter.name ? [`${a.fighter.name} (blue)`, `${b.fighter.name} (orange)`] : [a.fighter.name, b.fighter.name]);
 
-	/** The pass plays from just before the first contact to just after the last hit, over and over. */
+	/** The pass plays from just before the first contact to just after the last hit, then starts again. */
 	const PACE = 8;
 	const moments = $derived(duel.sides.flatMap(({ happenings }) => happenings.map(({ time }) => time)));
 	const opening = $derived(Math.max(0, Math.min(duel.length, ...moments) - 4));
@@ -84,16 +86,12 @@
 		look: Look;
 	}
 	const closing = $derived(view.way === 'in');
-	/** Where the target was put, in kilometres ahead, above and to the right. */
-	let put = $state.raw<Point3>([60, 4, 18]);
+	const target = new Placing(() => LONG_RANGE);
+	const at = $derived(target.at);
 	let hovered = $state<string>();
 	const rowOf = (radar: Listed, carriers: UnitRef[]): Row => ({ ...radar, carriers, radar: radar.name, name: carriers[0].name, look: lookAhead(radar, { ...place, rcs: view.size, closing }) });
 	const featured = $derived(pickedRows(data.radars, view.picks));
-	const extent = $derived(Math.max(10, ...(featured.length ? featured.map(({ row }) => row) : data.radars).map(({ search }) => bestRange(search, view.size, closing) / 1000)) * 1.05);
-	const at = $derived.by<Point3>(() => {
-		const share = Math.min(1, (extent * 0.97) / Math.hypot(...put));
-		return [put[0] * share, put[1] * share, put[2] * share];
-	});
+	const extent = $derived(Math.max(Math.hypot(...target.settled), ...(featured.length ? featured.map(({ row }) => row) : data.radars).map(({ search }) => bestRange(search, view.size, closing) / 1000)) * 1.05);
 	const place = $derived({ ahead: at[0] * 1000, above: at[1] * 1000, aside: at[2] * 1000 });
 	const all = $derived(data.radars.map((radar) => rowOf(radar, radar.carriers)));
 	const listed = $derived(
@@ -120,7 +118,7 @@
 		{ key: 'jet', label: 'Aircraft', value: (row) => row.name, cell: carriersCell },
 		{ key: 'br', label: 'BR', value: lowest, text: (row) => formatBr(lowest(row)), hint: 'Lowest battle rating that fields it' },
 		{ key: 'radar', label: 'Radar', value: (row) => row.radar },
-		{ key: 'sight', label: 'Target in 3D', value: (row) => ORDER[row.look.sight], cell: sightCell, hint: 'Whether it sees the target where you put it in the 3D view' },
+		{ key: 'sight', label: 'Target in 3D', value: (row) => ORDER[row.look.sight], cell: sightCell, hint: 'Whether it sees the target at its place in the 3D view' },
 		{ key: 'in', label: 'Sees closing', unit: 'km', value: (row) => bestRange(row.search, view.size, true), text: (row) => km(bestRange(row.search, view.size, true)), better: 'high', hint: 'Range against a target flying towards it' },
 		{ key: 'out', label: 'Sees running', unit: 'km', value: (row) => bestRange(row.search, view.size, false) || null, text: (row) => km(bestRange(row.search, view.size, false)), better: 'high', hint: 'Range against a target flying away' },
 		{ key: 'lock', label: 'Locks', unit: 'km', value: (row) => locks(row) || null, text: (row) => km(locks(row)), better: 'high' },
@@ -129,7 +127,7 @@
 		{ key: 'height', label: 'Height', unit: '°', value: (row) => Math.round(row.elevation[1] - row.elevation[0]), better: 'high' },
 		{ key: 'tws', label: 'TWS', value: (row) => (row.trackWhileScan ? 'yes' : null), hint: 'Track while scan: follows targets without a lock, so they get no lock warning' },
 		{ key: 'missile', label: 'Longest missile', value: (row) => row.missile?.range ?? null, text: (row) => `${row.missile!.name} ${km(row.missile!.range)} km`, hint: 'The radar-guided missile that reaches farthest from a jet with this radar, head-on at 6,000 m and Mach 0.9. Simulated.' },
-		{ key: 'irst', label: 'IRST', unit: 'km', value: (row) => row.irst || null, text: (row) => km(row.irst), better: 'high', hint: 'Infrared search and track, which gives no warning' },
+		{ key: 'irst', label: 'IRST', unit: 'km', value: (row) => row.irst || null, text: (row) => km(row.irst), better: 'high', hint: 'Infrared search and track, which does not set off a warning receiver' },
 		{ key: 'helmet', label: 'Helmet', value: (row) => (row.helmet ? 'yes' : null), hint: 'Helmet-mounted sight' }
 	]);
 </script>
@@ -195,7 +193,8 @@
 			{solids}
 			target={{ at, heading: [closing ? -1 : 1, 0], speed: 0 }}
 			caption="{km(Math.hypot(...at) * 1000)} km{Math.abs(at[1]) < 0.5 ? '' : `, ${km(Math.abs(at[1]) * 1000)} km ${at[1] > 0 ? 'above' : 'below'}`}"
-			onmove={(to) => (put = to)}
+			onmove={(to) => target.moveWithin(extent * 0.97, to)}
+			bind:dragging={target.dragging}
 		>
 			{#snippet controls()}
 				<Choice label="Target" options={[{ value: 'in', label: 'Target flies in' }, { value: 'out', label: 'Flies away' }]} bind:value={view.way} />

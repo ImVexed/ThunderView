@@ -4,7 +4,7 @@
 
 	let { optic, label }: { optic?: Optic; label: string } = $props();
 	const generation = $derived(optic ? generationOf(optic) : '');
-	/** Sharper devices glow hotter. */
+	/** Later generations get a stronger colour. */
 	const HEAT: Record<string, number> = { '1': 0.26, '1+': 0.36, '2': 0.5, '2+': 0.64, '3': 0.84, '3+': 1 };
 </script>
 

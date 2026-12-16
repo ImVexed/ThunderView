@@ -36,10 +36,10 @@ const FITTED = {
 	hitRadius: 30,
 	/**
 	 * A missile that stops closing within this distance has flown past, in
-	 * metres. Farther out it may only be slow to get going after a jet that runs.
+	 * metres. Farther out it may still be gaining speed on a jet that flies away.
 	 */
 	passingDistance: 1000,
-	/** A spent missile slower than this has fallen out of the sky. */
+	/** Once its motor is out, a missile slower than this in m/s counts as a miss. */
 	stallSpeed: 50,
 	/** A ground-launched missile holds its launch direction up to this speed. */
 	railSpeed: 100

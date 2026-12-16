@@ -18,7 +18,7 @@ function sizesOf(entry: Json | undefined): [number, number][] {
 	});
 }
 
-/** The sharpest device of a station; thermal beats night vision. */
+/** The thermal device with the highest resolution at a station, or the best night-vision device when it has no thermal. */
 function sharpest(devices: Block, name: string, stock: boolean): Optic | null {
 	for (const [suffix, kind] of [['Thermal', 'thermal'], ['Ir', 'nv']] as const) {
 		const [size] = sizesOf(devices[name + suffix]).sort((a, b) => b[0] * b[1] - a[0] * a[1]);

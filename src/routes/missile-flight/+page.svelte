@@ -15,8 +15,10 @@
 	import { levelShot, turnCircle } from '#lib/missiles/shot.ts';
 	import { lockAhead } from '#lib/radar/see.ts';
 	import SightCell from '#lib/radar/SightCell.svelte';
+	import { Placing } from '#lib/scene/placing.svelte.ts';
 	import type { Point3, Solid } from '#lib/scene/solids.ts';
 	import Stage from '#lib/scene/Stage.svelte';
+	import { DOGFIGHT, LONG_RANGE } from '#lib/scene/standoff.ts';
 	import { atmosphere } from '#lib/sim/atmosphere.ts';
 	import { query } from '#lib/state/query.svelte.ts';
 	import BrRange, { TOP_RANK } from '#lib/ui/BrRange.svelte';
@@ -30,7 +32,7 @@
 	const view = query({
 		search: '', hide: [] as string[], from: 0, to: TOP_RANK, kind: 'all', only: 'no',
 		picks: ['aim-120a', 'r-77', 'mica-em', 'r-27er'],
-		altitude: 5000, mach: 0.9, x: 'head', y: 'overload', flies: 'straight', way: 'out'
+		altitude: 5000, mach: 0.9, x: 'head', y: 'overload', flies: 'straight', way: 'in'
 	});
 	let hovered = $state<string>();
 
@@ -54,22 +56,19 @@
 	);
 	const unlisted = $derived(reaches.filter(({ closing, running }) => ![...closing, ...running].some(Boolean)).map(({ name }) => name));
 	const speeds = $derived(picked.map(({ row, colour }) => ({ name: row.name, colour, samples: levelShot({ ...row, zones: [] }, view.altitude, view.mach), hit: false })));
-	/** One speed for all, so that the circles compare the pull alone. */
+	/** All circles are drawn at one speed, so that only the pull limit differs. */
 	const TURN_MACH = 2;
 	const turns = $derived(picked.map(({ row, colour }) => ({ name: row.name, colour, ...turnCircle(row.overload, TURN_MACH * atmosphere(view.altitude).sound) })));
 	const sight = (row: Row) => (row.view?.heat ? Math.max(row.view.heat.rear, row.view.heat.allAspect) : row.view?.radar ? detectionRange(row.view.radar, 5) : 0);
 
 	// What the seekers see before launch.
 	const TARGET_RCS = 5;
-	let put = $state.raw<Point3>([5, 1.5, 2]);
+	const target = new Placing(() => (picked.some(({ row }) => row.seeker !== 'ir') ? LONG_RANGE : DOGFIGHT));
+	const at = $derived(target.at);
 	const closing = $derived(view.way === 'in');
 	const lockOf = (seeker: SeekerView, [ahead, above, aside]: Point3) => lockAhead(seeker, { ahead: ahead * 1000, above: above * 1000, aside: aside * 1000, rcs: TARGET_RCS, closing });
-	const seekers = $derived(picked.flatMap(({ row, colour }) => (row.view ? [{ name: row.name, id: row.id, colour, view: row.view, range: lockOf(row.view, put).range / 1000 }] : [])));
-	const extent = $derived(Math.max(2, ...seekers.map(({ range }) => range)) * 1.05);
-	const at = $derived.by<Point3>(() => {
-		const share = Math.min(1, (extent * 0.97) / Math.hypot(...put));
-		return [put[0] * share, put[1] * share, put[2] * share];
-	});
+	const seekers = $derived(picked.flatMap(({ row, colour }) => (row.view ? [{ name: row.name, id: row.id, colour, view: row.view, range: lockOf(row.view, at).range / 1000 }] : [])));
+	const extent = $derived(Math.max(Math.hypot(...target.settled), ...seekers.map(({ range }) => range)) * 1.05);
 	const solids = $derived(seekers.filter(({ range }) => range > 0).toSorted((a, b) => b.range - a.range).map(({ colour, view: { lockAngle }, range }): Solid => ({ kind: 'cone', half: lockAngle, range, colour, skin: 0.08, face: 0.16 })));
 	const rivals = $derived(picked.filter(({ row }) => row.jet).slice(0, 2).map(({ row }) => row));
 	const duel = $derived(rivals.length ? `/radar/?a=${rivals[0].jet}&am=${rivals[0].id}&b=${rivals.at(-1)!.jet}&bm=${rivals.at(-1)!.id}` : null);
@@ -91,15 +90,15 @@
 		{ key: 'delay', label: 'Steers after', unit: 's', value: (row) => row.steerDelay, text: (row) => row.steerDelay.toFixed(2), better: 'low', hint: 'Seconds of straight flight after launch' },
 		{ key: 'burn', label: 'Motor', unit: 's', value: (row) => row.burn, text: (row) => row.burn.toFixed(1), better: 'high', hint: 'Seconds of thrust' },
 		{ key: 'tnt', label: 'Warhead', unit: 'kg TNT', value: (row) => row.tnt, text: (row) => row.tnt.toFixed(1), better: 'high' },
-		{ key: 'fuse', label: 'Fuse', unit: 'm', value: (row) => row.fuse || null, text: (row) => `${+row.fuse.toFixed(1)}`, better: 'high', hint: 'Passing this close sets it off' },
+		{ key: 'fuse', label: 'Fuse', unit: 'm', value: (row) => row.fuse || null, text: (row) => `${+row.fuse.toFixed(1)}`, better: 'high', hint: 'Distance from the target at which it explodes' },
 		{ key: 'head', label: 'Head-on', unit: 'km', value: (row) => row.ranges[level].head, text: (row) => about(row, row.ranges[level].head), better: 'high', hint: 'Farthest launch at a jet flying at you, both at Mach 0.9, at the altitude picked. From the launch tables in the game files; ~ marks a simulated figure.' },
 		{ key: 'tail', label: 'Chasing', unit: 'km', value: (row) => row.ranges[level].tail, text: (row) => about(row, row.ranges[level].tail), better: 'high', hint: 'Farthest launch at a jet flying away' },
-		{ key: 'evading', label: 'Evading', unit: 'km', value: (row) => row.ranges[level].evadingHead || null, text: (row) => km(row.ranges[level].evadingHead), better: 'high', hint: 'Farthest launch at a jet that flies at you and then turns to evade, from the launch tables in the game files. A dash means the files give none.' },
+		{ key: 'evading', label: 'Evading', unit: 'km', value: (row) => row.ranges[level].evadingHead || null, text: (row) => km(row.ranges[level].evadingHead), better: 'high', hint: 'Farthest launch at a jet that flies at you and then turns to evade, from the launch tables in the game files. A dash means that the files give no figure.' },
 		{ key: 'lock', label: 'Seeker', unit: 'km', value: (row) => sight(row) || null, text: (row) => km(sight(row)), better: 'high', hint: 'How far the seeker sees: a jet’s exhaust from behind, or a 5 m² target on radar' },
-		{ key: 'aspect', label: 'All-aspect', unit: 'km', value: (row) => row.view?.heat?.allAspect || null, text: (row) => km(row.view!.heat!.allAspect), better: 'high', hint: 'Heat-seeker lock range from any side. A dash means it needs to see the exhaust.' },
+		{ key: 'aspect', label: 'All-aspect', unit: 'km', value: (row) => row.view?.heat?.allAspect || null, text: (row) => km(row.view!.heat!.allAspect), better: 'high', hint: 'Heat-seeker lock range from any side. A dash means that it has to see the exhaust.' },
 		{ key: 'active', label: 'Goes active', unit: 'km', value: (row) => row.view?.radar?.activates || null, text: (row) => km(row.view!.radar!.activates), better: 'high', hint: 'Distance to the target at which its own radar switches on' },
 		{ key: 'angle', label: 'Off-nose', unit: '°', value: (row) => row.view?.lockAngle ?? null, better: 'high', hint: 'How far off the nose it can lock before launch' },
-		{ key: 'flares', label: 'Against flares', value: flares, hint: 'Imaging seekers see a shape. A gate ignores heat outside a narrow cone. Two-colour seekers tell flares from engines.' },
+		{ key: 'flares', label: 'Against flares', value: flares, hint: 'Imaging seekers track a shape. A gate ignores heat outside a narrow cone. Two-colour seekers tell flares from engines.' },
 		{ key: 'gimbal', label: 'Gimbal', unit: '°', value: (row) => row.view?.gimbal ?? null, better: 'high', hint: 'How far the seeker turns in flight' },
 		{ key: 'rate', label: 'Track', unit: '°/s', value: (row) => row.view?.rate ?? null, better: 'high', hint: 'Fastest the seeker follows a target' },
 		{ key: 'mass', label: 'Mass', unit: 'kg', value: (row) => row.mass, text: (row) => row.mass.toFixed(0), better: 'low' }
@@ -160,7 +159,8 @@
 				{solids}
 				target={{ at, heading: [closing ? -1 : 1, 0], speed: 0 }}
 				caption="{km(Math.hypot(...at) * 1000)} km"
-				onmove={(to) => (put = to)}
+				onmove={(to) => target.moveWithin(extent * 0.97, to)}
+				bind:dragging={target.dragging}
 			>
 				{#snippet controls()}
 					<Choice label="Target" options={[{ value: 'out', label: 'Target flies away' }, { value: 'in', label: 'Flies in' }]} bind:value={view.way} />

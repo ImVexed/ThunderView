@@ -16,7 +16,7 @@ function seekerOf(rocket: Block): Seeker {
 	const radar = guidance.radarSeeker;
 	if (isBlock(guidance.opticalSeeker) || isBlock(guidance.irSeeker) || rocket.guidanceType === 'optical' || rocket.guidanceType === 'ir') return 'ir';
 	if (isBlock(radar)) {
-		// These home on the target's own radar, so they are no use against a jet.
+		// Anti-radiation missiles, which home on a radar that is transmitting.
 		if (radar.targetSignatureType === 'radarIntercept') return 'antirad';
 		return radar.semiActive ? 'sarh' : 'arh';
 	}

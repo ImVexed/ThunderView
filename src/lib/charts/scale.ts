@@ -12,7 +12,7 @@ export function axisOf(values: number[]): Axis {
 	if (!above.length) return { at: () => 0, ticks: [0] };
 	const [low, high] = [above[0], above.at(-1)!];
 	const middle = above[Math.floor(above.length / 2)];
-	// A few long-range rows would push all the others into a corner.
+	// On a linear axis, a few very large values would crowd the rest into a corner.
 	if (values.every((value) => value > 0) && high / middle > 4 && high / low > 10) {
 		const [from, to] = [Math.log(low * 0.85), Math.log(high * 1.15)];
 		const ticks = Array.from({ length: 9 }, (_, power) => [1, 2, 5].map((digit) => digit * 10 ** (power - 3))).flat().filter((tick) => tick >= low * 0.85 && tick <= high * 1.15);

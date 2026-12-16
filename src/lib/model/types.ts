@@ -1,4 +1,4 @@
-/** Facts shared by the datamine extraction and the site. */
+/** Types shared by the datamine extraction and the site. */
 
 export const NATIONS = ['usa', 'germany', 'ussr', 'britain', 'japan', 'china', 'italy', 'france', 'sweden', 'israel'] as const;
 export type Nation = (typeof NATIONS)[number];
@@ -103,7 +103,7 @@ export interface SeekerView {
 		rear: number;
 		/** Lock range from any side; 0 for seekers that need the exhaust. */
 		allAspect: number;
-		/** Sees a picture rather than a point of heat. */
+		/** Has an imaging seeker. */
 		imaging: boolean;
 		/** Inner field of view that flares must enter to distract it; 0 when there is none. */
 		gate: number;

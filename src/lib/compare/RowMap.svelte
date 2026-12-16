@@ -4,7 +4,7 @@
 	import { standing } from './heat.ts';
 	import { colourOf, toggle } from './picks.ts';
 
-	/** Every row as a point between two columns of the table, so that the best of all stand at the edge. */
+	/** Every row as a point between two columns of the table. */
 	let {
 		rows, columns, x = $bindable(), y = $bindable(), picks = $bindable(), hovered = $bindable(), shape
 	}: { rows: Row[]; columns: Column<Row>[]; x: string; y: string; picks: string[]; hovered?: string; shape: (row: Row) => 'circle' | 'square' | 'triangle' } = $props();
@@ -27,7 +27,7 @@
 	const px = (value: number) => PAD.left + flat.at(value) * (width - PAD.left - PAD.right);
 	const py = (value: number) => HEIGHT - PAD.bottom - tall.at(value) * (HEIGHT - PAD.top - PAD.bottom);
 
-	/** Picked rows are named first, then those that stand out on both axes, as far as there is room. */
+	/** Picked rows get their names first, then the best rows on either axis, as long as there is room. */
 	const points = $derived.by(() => {
 		const [sideways, upwards] = [standing(placed.map(({ a }) => a), across.better!), standing(placed.map(({ b }) => b), up.better!)];
 		return placed

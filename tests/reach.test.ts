@@ -28,7 +28,7 @@ describe('a shot at a jet that runs', () => {
 describe('envelopes', () => {
 	it('have no notches', () => {
 		// A notch is an edge that falls back and then recovers by more than a tenth of the reach.
-		// Rays without any hit say nothing about where the edge is.
+		// Rays without a hit are left out.
 		const notch = (envelope: Envelope) => {
 			const far = envelope.far.filter((slant) => slant > 0);
 			const top = Math.max(...far);

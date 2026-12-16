@@ -7,7 +7,7 @@ import { shoot } from '#lib/sim/reach.ts';
 export const load = () => ({
 	systems: systemsOf(
 		(sams as unknown as Sam[]).map((sam) => {
-			// Fastest on the way to a distant jet, which gives the motor time to burn out.
+			// The target is far enough away for the motor to burn out before the hit.
 			const distance = sam.maxRange * 0.7;
 			return { ...sam, zones: [], topSpeed: Math.round(shoot(sam.flight, sam.maxRange, { distance, altitude: Math.min(4000, distance * 0.3) }, 0).topSpeed) };
 		}),

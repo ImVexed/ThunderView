@@ -27,7 +27,7 @@
 		const dy = r * Math.sin(angle);
 		return `M${x} ${y}L${x + dx} ${y - dy}A${r} ${r} 0 0 ${direction > 0 ? 1 : 0} ${x + dx} ${y + dy}Z`;
 	}
-	/** The edges of a fan with their names, taking edges that nearly coincide together. */
+	/** The edges of a fan with their names, joined where two edges nearly coincide. */
 	function edges(side: Side): { text: string; range: number }[] {
 		const out: { text: string; range: number }[] = [];
 		for (const [text, range] of [['sees', side.sees], ['locks', side.locks], ['shoots', side.shoots]] as const) {
@@ -68,7 +68,7 @@
 			<clipPath id="{clip}-1"><rect {width} y={middle} height={middle} /></clipPath>
 		</defs>
 		{#each lines as x (x)}<line class="grid" x1={x} x2={x} y1="0" y2={height} />{/each}
-		<!-- One jet's view fills the top half and the other's the bottom, so the two never blur together. -->
+		<!-- One jet's view fills the top half and the other's the bottom, so that the two do not overlap. -->
 		{#each duel.sides as side, i (i)}
 			{@const half = contenders[i].radar.azimuth[1]}
 			<g class={i === 0 ? 'you' : 'threat'} clip-path="url(#{clip}-{i})">

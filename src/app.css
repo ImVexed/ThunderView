@@ -1,7 +1,6 @@
 /*
- * Dense tables on a neutral ground. Colour is kept for meaning: green is night
- * vision, and --s1 to --s5 mark the rows being compared. The five were checked
- * for colour-blind readers in this order, so keep it.
+ * Green marks night vision, and --s1 to --s5 mark the rows being compared. The
+ * order of those five was checked for colour-blind readers, so keep it.
  */
 :root {
 	--ground: #0d0f0e;
@@ -12,7 +11,7 @@
 	--ink: #edf0ec;
 	--ink-2: #aab1ab;
 	--ink-3: #7d867f;
-	/* Heat: how strongly something glows, as an alpha over the ground. */
+	/* RGB triple for thermal devices and highlights, each with its own alpha. */
 	--heat: 255 255 255;
 	--you: #338ced;
 	--threat: #e76624;
@@ -170,7 +169,7 @@ h2 {
 	white-space: nowrap;
 }
 
-/* One shape of control across the site. */
+/* Buttons and fields share one shape. */
 .button,
 .field {
 	height: 28px;

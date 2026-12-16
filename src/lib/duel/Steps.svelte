@@ -33,7 +33,7 @@
 			let lead = '';
 			if (a && b) {
 				const seconds = Math.abs(a.time - b.time);
-				lead = seconds < 0.05 ? 'Even' : `${names[a.time < b.time ? 0 : 1]} by ${seconds.toFixed(1)} s`;
+				lead = a.time + b.time === 0 ? 'Both from the start' : seconds < 0.05 ? 'Even' : `${names[a.time < b.time ? 0 : 1]} by ${seconds.toFixed(1)} s`;
 			} else if (a || b) lead = `Only ${names[a ? 0 : 1]}`;
 			else lead = 'Neither';
 			return { ...row, marks, lead };

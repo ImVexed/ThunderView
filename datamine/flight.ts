@@ -112,7 +112,7 @@ export function readFlight(rocket: Block, surface: boolean): FlightModel {
 					elevationByRange: flat(autopilot.rangeToLoftElevation),
 					targetElevation: num(autopilot.loftTargetElevation),
 					angleToAccel: num(autopilot.loftAngleToAccelMult),
-					// Infinity does not survive JSON; no missile turns its sight line this fast.
+					// Stands for no limit, because JSON cannot hold Infinity. No missile turns its sight line this fast.
 					omegaMax: num(autopilot.loftTargetOmegaMax, 1e6)
 				}
 			: null

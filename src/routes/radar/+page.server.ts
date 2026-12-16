@@ -6,7 +6,7 @@ import type { AirRadar, Fighter, Missile } from '#lib/model/types.ts';
 import { JET_MACH } from '#lib/sim/reach.ts';
 import { atmosphere } from '#lib/sim/atmosphere.ts';
 
-/** Only radar missiles take part in the head-on pass; who carries them is not shown. */
+/** Only radar missiles are used in the head-on pass. Their carriers are not shown. */
 const guided = (missiles as unknown as Missile[]).filter(({ seeker }) => seeker === 'arh' || seeker === 'sarh').map((missile) => ({ ...missile, carriers: [] }));
 /** Radars picked when the page opens. */
 const FEATURED = ['f_15c_msip2', 'su_27sm', 'f_16c_block_50'];

@@ -53,6 +53,22 @@ describe('a head-on pass', () => {
 		const stealthy = playDuel([contender('f_35a', 'aim-120c-5'), contender('su_27sm', 'r-77')], 6000);
 		expect(stealthy.sides[1].sees).toBeLessThan(duel.sides[1].sees / 3);
 	});
+	it('starts no farther apart than the two sides of an air battle', () => {
+		const far = playDuel([contender('su_30sm2', 'r-77-1'), contender('su_27sm', 'r-77')], 6000);
+		expect(far.sides[0].sees).toBeGreaterThan(300_000);
+		expect(far.start).toBe(100_000);
+		for (const { happenings } of far.sides) {
+			for (const { time, distance } of happenings) {
+				expect(time).toBeGreaterThanOrEqual(0);
+				expect(distance).toBeLessThanOrEqual(100_000);
+			}
+		}
+	});
+	it('calls it even when both see each other from the start', () => {
+		const unarmed = (id: string) => ({ ...contender(id, 'r-77'), missile: null });
+		const far = playDuel([unarmed('su_30sm2'), unarmed('f_15c_msip2')], 6000);
+		expect(verdict(far, ['A', 'B'])).toBe('Both see each other from the start');
+	});
 });
 
 describe('the verdict', () => {
@@ -64,7 +80,7 @@ describe('the verdict', () => {
 		shot: [],
 		happenings: Object.entries(times).map(([moment, time]) => ({ moment: moment as 'sees', time, distance: 1 }))
 	});
-	const duel = (a: Side, b: Side): Duel => ({ start: 1, length: 1, closing: 1, sides: [a, b] });
+	const duel = (a: Side, b: Side): Duel => ({ start: 100_000, length: 1, closing: 1, sides: [a, b] });
 
 	it.each([
 		[side({ shoots: 10, hits: 20 }), side({ shoots: 25, hits: 30 }), 'A hits before B can shoot'],

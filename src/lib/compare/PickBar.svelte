@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { toggle } from './picks.ts';
 
-	/** The rows being compared. Doubles as the legend of the charts below it. */
+	/** The rows being compared. This is also the legend of the charts below it. */
 	let { picked, picks = $bindable(), only = $bindable(), showing }: { picked: { row: { id: string; name: string }; colour: string }[]; picks: string[]; only: string; showing?: string } = $props();
 </script>
 

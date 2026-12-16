@@ -40,7 +40,7 @@ jobs:
 
   deploy:
     needs: build
-    # Only master is published. A pull request must never reach the live site.
+    # Publishes from master only, never from a pull request.
     if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

@@ -41,7 +41,7 @@
 	let stage = $state.raw<Stage>();
 	let failed = $state(false);
 	let scale = $state('auto');
-	/** Fifteen kilometres of height over a hundred of distance is too flat to read at true scale. */
+	/** At true scale, 15 km of altitude over 100 km of distance looks almost flat. */
 	const tall = $derived(home === 'jet' || scale === 'true' ? 1 : Math.max(1, Math.min(4, Math.round((extent * 0.8) / height))));
 
 	onMount(() => {

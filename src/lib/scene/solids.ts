@@ -42,7 +42,7 @@ const turnsOf = ([from, to]: [number, number]) => Array.from({ length: TURNS / 2
 const ahead = (turn: number, pitch: number, range: number): Point3 => [range * Math.cos(pitch * DEG) * Math.cos(turn * DEG), range * Math.sin(pitch * DEG), range * Math.cos(pitch * DEG) * Math.sin(turn * DEG)];
 
 /**
- * The slice through a body that the target is read against: upright through a
+ * The slice through a body at the target: upright through a
  * dome, along x on both sides, and level with the jet through a fan or cone.
  */
 export function sliceOf(solid: Solid): { faces: Point3[][]; edges: Point3[][] } {

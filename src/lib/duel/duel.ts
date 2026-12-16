@@ -1,5 +1,6 @@
 import { detectionRange } from '#lib/model/radar.ts';
 import type { AirRadar, Fighter, FlightModel, Missile } from '#lib/model/types.ts';
+import { AIR_BATTLE_START } from '#lib/scene/standoff.ts';
 import { atmosphere } from '#lib/sim/atmosphere.ts';
 import { fly, type Sample } from '#lib/sim/missile.ts';
 
@@ -77,7 +78,7 @@ export interface Happening {
 
 export interface Side {
 	speed: number;
-	/** Distances at which this side sees, locks and can shoot the other. */
+	/** Distances at which this side could see, lock and shoot the other. They can exceed the distance at the start. */
 	sees: number;
 	locks: number;
 	shoots: number;
@@ -99,7 +100,7 @@ function rangesOf(me: Contender, other: Contender, altitude: number, sound: numb
 	const rcs = JET_RCS * other.fighter.stealth;
 	const sees = Math.max(...me.radar.search.map((beam) => detectionRange(beam, rcs)));
 	const locks = me.radar.lock ? Math.min(sees, detectionRange(me.radar.lock, rcs)) : 0;
-	// A radar missile needs a track to be fired at anything.
+	// A radar missile cannot be fired without a lock.
 	const shoots = me.missile ? Math.min(locks, launchRange(me.missile, altitude, me.mach * sound, other.mach * sound)) : 0;
 	return { speed: me.mach * sound, sees, locks, shoots };
 }
@@ -109,10 +110,11 @@ export function playDuel(contenders: [Contender, Contender], altitude: number): 
 	const { sound } = atmosphere(altitude);
 	const ranges = [rangesOf(contenders[0], contenders[1], altitude, sound), rangesOf(contenders[1], contenders[0], altitude, sound)];
 	const closing = ranges[0].speed + ranges[1].speed;
-	const start = Math.max(20_000, ...ranges.map(({ sees }) => sees)) * 1.06;
+	const start = Math.min(AIR_BATTLE_START, Math.max(20_000, ...ranges.map(({ sees }) => sees)) * 1.06);
 	const sides = ranges.map((range, i): Side => {
 		const happenings: Happening[] = [];
-		const add = (moment: Moment, distance: number) => {
+		const add = (moment: Moment, reach: number) => {
+			const distance = Math.min(reach, start);
 			if (distance > 0) happenings.push({ moment, distance, time: (start - distance) / closing });
 		};
 		add('sees', range.sees);
@@ -121,18 +123,18 @@ export function playDuel(contenders: [Contender, Contender], altitude: number): 
 		let shot: Sample[] = [];
 		const { missile } = contenders[i];
 		if (missile && range.shoots > 0) {
+			const launch = happenings.at(-1)!;
 			const flight = fly(
 				missile.flight,
-				{ carrierAltitude: altitude, carrierSpeed: range.speed, targetAltitude: altitude, targetSpeed: -ranges[1 - i].speed, targetDistance: range.shoots },
+				{ carrierAltitude: altitude, carrierSpeed: range.speed, targetAltitude: altitude, targetSpeed: -ranges[1 - i].speed, targetDistance: launch.distance },
 				{ step: 0.05, sampleEvery: 0.1 }
 			);
 			shot = flight.samples;
-			const launch = happenings.at(-1)!;
 			const activates = missile.view?.radar?.activates ?? 0;
 			const active = activates ? shot.find(({ toTarget }) => toTarget <= activates) : undefined;
-			if (active) happenings.push({ moment: 'active', time: launch.time + active.t, distance: Math.max(0, range.shoots - closing * active.t) });
+			if (active) happenings.push({ moment: 'active', time: launch.time + active.t, distance: Math.max(0, launch.distance - closing * active.t) });
 			if (flight.outcome === 'hit') {
-				happenings.push({ moment: 'hits', time: launch.time + flight.time, distance: Math.max(0, range.shoots - closing * flight.time) });
+				happenings.push({ moment: 'hits', time: launch.time + flight.time, distance: Math.max(0, launch.distance - closing * flight.time) });
 			}
 		}
 		return { ...range, happenings, shot };
@@ -157,7 +159,9 @@ export function verdict(duel: Duel, names: [string, string]): string {
 		return `${names[first]} shoots first, by ${lead.toFixed(lead < 10 ? 1 : 0)} seconds`;
 	}
 	if (shots[0] || shots[1]) return `Only ${names[shots[0] ? 0 : 1]} gets a radar shot`;
-	if (Math.abs(a.sees - b.sees) < 500) return 'Both see each other at the same moment';
-	const first = a.sees > b.sees ? 0 : 1;
-	return `${names[first]} sees first, by ${Math.round(Math.abs(a.sees - b.sees) / 1000)} km`;
+	const [seesA, seesB] = [Math.min(a.sees, duel.start), Math.min(b.sees, duel.start)];
+	if (seesA === duel.start && seesB === duel.start) return 'Both see each other from the start';
+	if (Math.abs(seesA - seesB) < 500) return 'Both see each other at the same moment';
+	const first = seesA > seesB ? 0 : 1;
+	return `${names[first]} sees first, by ${Math.round(Math.abs(seesA - seesB) / 1000)} km`;
 }

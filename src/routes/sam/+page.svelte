@@ -9,8 +9,10 @@
 	import { pickedRows } from '#lib/compare/picks.ts';
 	import { look, TARGET_SIZES } from '#lib/radar/see.ts';
 	import SightCell from '#lib/radar/SightCell.svelte';
+	import { Placing } from '#lib/scene/placing.svelte.ts';
 	import { beamProfile, type Point, type Point3, type Solid } from '#lib/scene/solids.ts';
 	import Stage from '#lib/scene/Stage.svelte';
+	import { GROUND_ATTACK } from '#lib/scene/standoff.ts';
 	import { atmosphere } from '#lib/sim/atmosphere.ts';
 	import { CEILING, JET_MACH, outline, reachAt, shoot, type Heading } from '#lib/sim/reach.ts';
 	import { query } from '#lib/state/query.svelte.ts';
@@ -24,14 +26,8 @@
 	const view = query({ search: '', hide: [] as string[], from: 0, to: TOP_RANK, picks: [] as string[], only: 'no', way: 'in', show: 'both', arms: 'all', size: 5 });
 	const heading = $derived<Exclude<Heading, 0>>(view.way === 'out' ? 1 : -1);
 	let hovered = $state<string>();
-	/** Where the target was put, in kilometres around the launcher. */
-	let put = $state.raw<Point3>([14, 5, 3]);
-	let dragging = $state(false);
-	/** How far out and up the target was when last let go, so that the scale holds still during a drag. */
-	let held = $state.raw({ away: 14, up: 5 });
-	$effect(() => {
-		if (!dragging) held = { away: Math.hypot(put[0], put[2]), up: put[1] };
-	});
+	const jet = new Placing(() => GROUND_ATTACK);
+	const put = $derived(jet.at);
 
 	const rowOf = (system: System, at: { distance: number; altitude: number }) => {
 		const shot = system.sam && shoot(system.sam.flight, system.sam.maxRange, at, heading);
@@ -47,7 +43,7 @@
 			return view.only === 'yes' && !view.picks.includes(system.id) ? [] : [{ ...system, carriers }];
 		})
 	);
-	/** Nothing is picked at first, so the scene shows the row under the pointer, or a common one. */
+	/** Shown in the scene while no row is picked or under the pointer. */
 	const OPENING = '95ya6.su_1rs1';
 	const chosen = $derived(pickedRows(data.systems, view.picks));
 	const opening = $derived(systems.find(({ id }) => id === OPENING) ?? systems[0]);
@@ -58,8 +54,8 @@
 	const radarReach = (system: System) => (system.radar ? look(system.radar, { distance: 1, altitude: 1, rcs: view.size }).range / 1000 : 0);
 	const scaled = $derived(chosen.length ? chosen.map(({ row }) => row) : preview ? [preview] : []);
 	const widthOf = (system: System) => Math.max(view.show === 'radar' ? 0 : (system.sam?.maxRange ?? 0) / 1000, view.show === 'missile' ? 0 : radarReach(system));
-	const extent = $derived(Math.max(5, held.away * 1.04, ...scaled.map((system) => widthOf(system) * 1.06)));
-	const height = $derived(Math.min(CEILING / 1000, Math.max(extent * 0.9, held.up * 1.04)));
+	const extent = $derived(Math.max(5, Math.hypot(jet.settled[0], jet.settled[2]) * 1.04, ...scaled.map((system) => widthOf(system) * 1.06)));
+	const height = $derived(Math.min(CEILING / 1000, Math.max(extent * 0.9, jet.settled[1] * 1.04)));
 	const spot = $derived({ distance: Math.hypot(put[0], put[2]) * 1000, altitude: put[1] * 1000 });
 	const rows = $derived(systems.map((system) => rowOf(system, spot)));
 
@@ -91,7 +87,7 @@
 	function move([x, y, z]: Point3) {
 		const away = Math.max(0.01, Math.hypot(x, z));
 		const share = Math.max(0.3, Math.min(extent * 0.97, away)) / away;
-		put = [x * share, Math.max(0.03, Math.min(CEILING / 1000, height, y)), z * share];
+		jet.move([x * share, Math.max(0.03, Math.min(CEILING / 1000, height, y)), z * share]);
 	}
 
 	const ORDER = { seen: 0, above: 1, below: 2, aside: 3, far: 4 };
@@ -105,25 +101,25 @@
 		{ key: 'name', group: 'Missile', label: 'Name', value: (row) => row.sam?.name ?? null },
 		{ key: 'guidance', group: 'Missile', label: 'Guidance', value: (row) => row.sam?.guidance ?? null, hint: 'IR: heat seeker. ARH: own radar. SACLOS: steered by the launcher. Beam: rides a laser or radar beam. IOG: inertial. DL: datalink.' },
 		{ key: 'range', group: 'Missile', label: 'Range', unit: 'km', value: (row) => row.sam?.maxRange ?? null, text: (row) => round(row.sam?.maxRange), better: 'high', hint: 'Range limit in the game files' },
-		{ key: 'running', group: 'Missile', label: 'Chasing', unit: 'km', value: (row) => (row.sam && Math.round(reachAt(row.sam.running, spot.altitude))) || null, text: (row) => round(reachAt(row.sam!.running, spot.altitude)), better: 'high', hint: 'How close a jet at the target’s altitude, flying away at Mach 0.9, has to be at launch. Simulated.' },
+		{ key: 'running', group: 'Missile', label: 'Chasing', unit: 'km', value: (row) => (row.sam && Math.round(reachAt(row.sam.running, spot.altitude))) || null, text: (row) => round(reachAt(row.sam!.running, spot.altitude)), better: 'high', hint: 'Farthest launch at a jet that flies away at Mach 0.9, at the altitude of the target in the 3D view. Simulated.' },
 		{ key: 'speed', group: 'Missile', label: 'Top speed', unit: 'm/s', value: (row) => row.sam?.topSpeed ?? null, better: 'high', hint: 'Simulated on a shot at seven tenths of its range' },
 		{ key: 'overload', group: 'Missile', label: 'Pull', unit: 'G', value: (row) => row.sam?.overload ?? null, better: 'high', hint: 'Limit in the game files' },
 		{ key: 'tvc', group: 'Missile', label: 'TVC', value: (row) => (row.sam?.thrustVectoring ? 'yes' : null), hint: 'Steers with its motor as well as its fins' },
 		{ key: 'burn', group: 'Missile', label: 'Motor', unit: 's', value: (row) => row.sam?.burn ?? null, text: (row) => row.sam!.burn.toFixed(1), better: 'high', hint: 'Seconds of thrust' },
 		{ key: 'tnt', group: 'Missile', label: 'Warhead', unit: 'kg TNT', value: (row) => row.sam?.tnt ?? null, text: (row) => row.sam!.tnt.toFixed(1), better: 'high' },
-		{ key: 'fuse', group: 'Missile', label: 'Fuse', unit: 'm', value: (row) => row.sam?.fuse || null, text: (row) => `${+row.sam!.fuse.toFixed(1)}`, better: 'high', hint: 'Passing this close sets it off. A dash means it has to touch.' },
+		{ key: 'fuse', group: 'Missile', label: 'Fuse', unit: 'm', value: (row) => row.sam?.fuse || null, text: (row) => `${+row.sam!.fuse.toFixed(1)}`, better: 'high', hint: 'Distance from the target at which it explodes. A dash means that it needs a direct hit.' },
 		{ key: 'active', group: 'Missile', label: 'Goes active', unit: 'km', value: (row) => row.sam?.view?.radar?.activates || null, text: (row) => round(row.sam!.view!.radar!.activates), better: 'high', hint: 'Distance to the target at which its own radar switches on' },
 
 		{ key: 'radar', group: 'Radar', label: 'Name', value: (row) => row.radar?.name ?? null },
 		{ key: 'sees', group: 'Radar', label: 'Sees at', unit: 'km', value: (row) => row.look?.range ?? null, text: (row) => round(row.look?.range), better: 'high', hint: 'Farthest distance at which it finds a target of the size picked above' },
-		{ key: 'high', group: 'Radar', label: 'Beam top', unit: '°', value: (row) => (row.radar ? Math.round(pattern(row)!.elevation[1]) : null), better: 'high', hint: 'Highest elevation the search covers. Fly above it and the search radar is blind.' },
+		{ key: 'high', group: 'Radar', label: 'Beam top', unit: '°', value: (row) => (row.radar ? Math.round(pattern(row)!.elevation[1]) : null), better: 'high', hint: 'Highest elevation that the search radar covers. It does not see jets above that.' },
 		{ key: 'refresh', group: 'Radar', label: 'Looks every', unit: 's', value: (row) => pattern(row)?.refresh ?? null, text: (row) => pattern(row)!.refresh.toFixed(1), better: 'low', hint: 'Seconds between two looks at the same spot' },
 		{ key: 'clutter', group: 'Radar', label: 'Low targets', value: (row) => (row.radar?.beam.lookDown ? 'yes' : null), hint: 'Filters out the ground, so it finds jets flying low' },
 		{ key: 'track', group: 'Radar', label: 'Tracks', unit: 'km', value: (row) => row.radar?.track?.range ?? null, text: (row) => round(row.radar?.track?.range), better: 'high', hint: 'Range of the tracking radar, which sets off a warning receiver' },
-		{ key: 'optical', group: 'Radar', label: 'Optical', unit: 'km', value: (row) => row.radar?.optical || null, text: (row) => round(row.radar?.optical), better: 'high', hint: 'Range of the optical or infrared tracker, which gives no warning' },
-		{ key: 'passive', group: 'Radar', label: 'Silent', value: (row) => (row.radar?.passive ? 'yes' : null), hint: 'Searches by heat, so warning receivers stay quiet' },
+		{ key: 'optical', group: 'Radar', label: 'Optical', unit: 'km', value: (row) => row.radar?.optical || null, text: (row) => round(row.radar?.optical), better: 'high', hint: 'Range of the optical or infrared tracker, which does not set off a warning receiver' },
+		{ key: 'passive', group: 'Radar', label: 'Silent', value: (row) => (row.radar?.passive ? 'yes' : null), hint: 'Searches by heat, which does not set off warning receivers' },
 
-		{ key: 'glyph', group: 'Target in the 3D view', label: 'Side view', value: (row) => row.time, cell: glyphCell, hint: 'Filled: what the missile reaches. Line: what the radar sees. The dot is the target, filled when the missile can hit it.' },
+		{ key: 'glyph', group: 'Target in the 3D view', label: 'Side view', value: (row) => row.time, cell: glyphCell, hint: 'The filled area is what the missile reaches, and the line is the edge of what the radar sees. The dot is the target, filled when the missile can hit it.' },
 		{ key: 'sight', group: 'Target in the 3D view', label: 'Radar', value: (row) => (row.look ? ORDER[row.look.sight] : null), cell: sightCell },
 		{ key: 'time', group: 'Target in the 3D view', label: 'Hit after', unit: 's', value: (row) => row.time, text: (row) => row.time!.toFixed(1), better: 'low', hint: 'Seconds from launch until the missile hits the target. Simulated.' }
 	]);
@@ -165,7 +161,7 @@
 			{target}
 			caption="{km(spot.distance)} km, {Math.round(spot.altitude).toLocaleString('en')} m"
 			onmove={move}
-			bind:dragging
+			bind:dragging={jet.dragging}
 		>
 			{#snippet controls()}
 				<Choice label="Show" options={[{ value: 'both', label: 'Both' }, { value: 'missile', label: 'Missile' }, { value: 'radar', label: 'Radar' }]} bind:value={view.show} />

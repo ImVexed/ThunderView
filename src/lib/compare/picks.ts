@@ -1,4 +1,4 @@
-/** How many rows can be compared at once. There is one checked colour for each. */
+/** How many rows can be compared at once. app.css has a colour for each. */
 export const SLOTS = 5;
 
 /**
