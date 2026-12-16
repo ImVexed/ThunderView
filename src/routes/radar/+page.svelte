@@ -226,6 +226,7 @@
 	}
 	.jet {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 2px;
 		min-height: 148px;
 		align-content: end;
